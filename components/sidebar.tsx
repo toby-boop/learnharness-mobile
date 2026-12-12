@@ -17,7 +17,7 @@ import { Hint } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
+import { buildSessionTree, canMoveFolder, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode, type SourceOrganization } from "@/src/core";
 import { useSourceDirectory } from "@/components/source-directory";
 import { NewFolderRow, SidebarFolderRow, SidebarFolderRule, SIDEBAR_COMPACT_ROW, sidebarNameFont, sidebarRail, sidebarRowBox, useOpenFolders, useSidebarDrop } from "@/components/sidebar-folders";
 import { useAppearance } from "@/components/settings/appearance";
@@ -33,6 +33,8 @@ import { HostContentRootContext, HostRouteLifetimeProvider } from "@/components/
 import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
 import { InteractionLayersProvider, useInteractionLayers, useOptionalInteractionLayers } from "@/components/interaction-layers";
 import { StartupMessage, type StartupMessageOffer } from "@/components/startup-message";
+import { useIsMobile } from "@/lib/use-is-mobile";
+import { MoreHorizontalIcon } from "lucide-react";
 
 /**
  * Toggleable sidebar — NOT a modal drawer: no backdrop, no focus theft. It
@@ -104,9 +106,14 @@ declare global {
 	}
 }
 
-const SidebarContext = createContext<{ open: boolean; toggle: () => void }>({
+/** `mobile` (mobile fork): below 768px the sidebar is a modal drawer over
+ *  the content — its own open state, not persisted, closed by default and
+ *  closed again after every navigation. `close` is that drawer's exit. */
+const SidebarContext = createContext<{ open: boolean; toggle: () => void; mobile: boolean; close: () => void }>({
 	open: false,
 	toggle: () => {},
+	mobile: false,
+	close: () => {},
 });
 
 export function useSidebar() {
@@ -128,6 +135,34 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const [narrow, setNarrow] = useState(false);
 	const [mounted, setMounted] = useState(false);
+	const mobile = useIsMobile();
+	const [mobileOpen, setMobileOpen] = useState(false);
+	// Crossing the breakpoint either way starts the drawer closed.
+	useEffect(() => setMobileOpen(false), [mobile]);
+	const close = useCallback(() => setMobileOpen(false), []);
+	// On-screen keyboard (mobile fork): iOS Safari ignores
+	// interactive-widget=resizes-content and lays the keyboard OVER the
+	// page, so 100dvh still reaches under it. Track the visual viewport's
+	// height into --lh-app-h; the mobile CSS sizes every h-dvh shell by it,
+	// keeping the bottom dock above the keyboard. iOS also scrolls the
+	// whole document to reveal a focused field — pin it back to the top.
+	useEffect(() => {
+		const vv = window.visualViewport;
+		if (!mobile || !vv) return;
+		const root = document.documentElement;
+		const sync = () => {
+			root.style.setProperty("--lh-app-h", `${Math.round(vv.height)}px`);
+			if (window.scrollY !== 0) window.scrollTo(0, 0);
+		};
+		sync();
+		vv.addEventListener("resize", sync);
+		vv.addEventListener("scroll", sync);
+		return () => {
+			vv.removeEventListener("resize", sync);
+			vv.removeEventListener("scroll", sync);
+			root.style.removeProperty("--lh-app-h");
+		};
+	}, [mobile]);
 
 	useEffect(() => {
 		// Electron shell detection (merged chrome, 2026-09-17): keys the
@@ -170,6 +205,10 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, []);
 
 	const toggle = useCallback(() => {
+		if (mobile) {
+			setMobileOpen((v) => !v);
+			return;
+		}
 		// Opening while narrow (auto-closed, or the user's own closed-at-
 		// narrow): ask the shell to widen to the threshold — the resize
 		// listener flips `narrow` and the sidebar appears. The preference
@@ -185,7 +224,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
 			return !v;
 		});
-	}, [narrow, open]);
+	}, [mobile, narrow, open]);
 
 	// ⌘B: the global shortcut dispatches kbdEventForAction("toggle-sidebar")
 	// and the context answers on exactly that name — the shared spelling
@@ -201,7 +240,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, [toggle]);
 
 	return (
-		<SidebarContext.Provider value={{ open: open && !narrow, toggle }}>
+		<SidebarContext.Provider value={{ open: mobile ? mobileOpen : open && !narrow, toggle, mobile, close }}>
 			{/* transitions gated on mount: no slide-in flash on page load */}
 			<div className={cn("flex h-dvh", mounted && "[&_.sidebar-motion]:transition-[width,margin,opacity]")}>{children}</div>
 		</SidebarContext.Provider>
@@ -336,7 +375,7 @@ export function SessionRow({
 			data-testid={kbdSelected ? "session-row-kbd" : "session-row"}
 			data-session-id={chat.id}
 			className={cn(
-				"relative flex w-full items-center gap-2 pr-3 text-left hover:bg-accent",
+				"relative flex w-full items-center gap-2 pr-3 text-left hover:bg-accent max-md:pr-10",
 				compact ? SIDEBAR_COMPACT_ROW : "py-2",
 				active && "bg-accent",
 				kbdSelected && !active && "bg-accent/60 ring-1 ring-inset ring-border",
@@ -418,10 +457,75 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
 export type SessionKindFilter = "teach" | "all" | "practice";
 const KIND_FILTER_KEY = "lh:session-kind-filter";
 
+/** The "Move to folder…" choices (mobile fork — touch has no drag and
+ *  drop): every folder in tree order, siblings by name, with its depth for
+ *  indentation. Pure — exported for tests. */
+export function folderMoveOptions(organization: SourceOrganization): { id: string; name: string; depth: number }[] {
+	const out: { id: string; name: string; depth: number }[] = [];
+	const walk = (parentId: string | null, depth: number) => {
+		const children = organization.folders
+			.filter((f) => f.parentId === parentId)
+			.sort((a, b) => a.name.localeCompare(b.name));
+		for (const f of children) {
+			out.push({ id: f.id, name: f.name, depth });
+			walk(f.id, depth + 1);
+		}
+	};
+	walk(null, 0);
+	return out;
+}
+
+/** The touch stand-in for right-click (mobile fork): a "…" button at the
+ *  row's right edge, rendered only below the md breakpoint. */
+function RowMoreButton({ label, onOpen }: { label: string; onOpen: (e: React.MouseEvent<HTMLButtonElement>) => void }) {
+	return (
+		<button
+			type="button"
+			aria-label={label}
+			data-testid="sidebar-row-more"
+			onClick={onOpen}
+			className="absolute right-1 top-1/2 z-20 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground md:hidden"
+		>
+			<MoreHorizontalIcon className="size-4" />
+		</button>
+	);
+}
+
+const MENU_ITEM = "flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent max-md:py-2.5 max-md:text-sm";
+
+/** The move list shared by the session and folder menus (mobile fork). */
+function MoveToFolderList({ organization, current, canMove, onMove, onBack }: {
+	organization: SourceOrganization;
+	current: string | null;
+	canMove: (parentId: string | null) => boolean;
+	onMove: (parentId: string | null) => void;
+	onBack: () => void;
+}) {
+	const options = folderMoveOptions(organization);
+	return (
+		<>
+			<button type="button" data-testid="ctx-move-back" onClick={onBack} className={cn(MENU_ITEM, "text-muted-foreground")}>
+				‹ Back
+			</button>
+			<div className="my-0.5 border-t border-border/60" aria-hidden="true" />
+			<button type="button" data-testid="ctx-move-root" disabled={current === null || !canMove(null)} onClick={() => onMove(null)}
+				className={cn(MENU_ITEM, "disabled:opacity-40")}>
+				No folder
+			</button>
+			{options.map((o) => (
+				<button key={o.id} type="button" data-testid={`ctx-move-${o.id}`} disabled={o.id === current || !canMove(o.id)} onClick={() => onMove(o.id)}
+					className={cn(MENU_ITEM, "disabled:opacity-40")} style={{ paddingLeft: 10 + o.depth * 14 }}>
+					<span className="min-w-0 truncate">{o.name}</span>
+				</button>
+			))}
+		</>
+	);
+}
+
 function SessionsSidebar() {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
-	const { open, toggle } = useSidebar();
+	const { open, toggle, mobile, close } = useSidebar();
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
 	const [query, setQuery] = useState("");
 	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
@@ -436,6 +540,12 @@ function SessionsSidebar() {
 	const pathname = usePathname();
 	const router = useRouter();
 	const { open: openSettings } = useSettingsDialog();
+	// Mobile drawer: every navigation lands on the content, drawer shut.
+	useEffect(() => {
+		if (mobile) close();
+	}, [pathname, mobile, close]);
+	// "Move to folder…" swaps the open context menu's body for the folder list.
+	const [ctxMove, setCtxMove] = useState(false);
 
 	/* New session (owner, 2026-09-13): NO POST — the button opens the
 	   sessionless draft view; the session is created only when the first
@@ -603,6 +713,7 @@ function SessionsSidebar() {
 	const openContext = (e: React.MouseEvent<HTMLButtonElement>, chat: ChatListItem) => {
 		e.preventDefault(); // suppress the native menu
 		ctxAnchorRef.current = e.currentTarget;
+		setCtxMove(false);
 		setCtxFolderId(null);
 		setCtxChatId(chat.id);
 	};
@@ -698,6 +809,7 @@ function SessionsSidebar() {
 	const openFolderContext = (e: React.MouseEvent<HTMLButtonElement>, id: string) => {
 		e.preventDefault();
 		folderAnchorRef.current = e.currentTarget;
+		setCtxMove(false);
 		setCtxChatId(null);
 		setCtxFolderId(id);
 	};
@@ -783,6 +895,7 @@ function SessionsSidebar() {
 							onContextMenu={(e) => openContext(e, c)}
 						/>
 					)}
+					{renamingId !== c.id && <RowMoreButton label={`Actions for ${c.title}`} onOpen={(e) => openContext(e, c)} />}
 				</SourceDragRow>
 			);
 		}
@@ -810,6 +923,7 @@ function SessionsSidebar() {
 					renaming={renamingFolderId === folder.id}
 					onToggle={() => toggleFolder(folder.id)}
 					onContextMenu={(e) => openFolderContext(e, folder.id)}
+					onMore={(e) => openFolderContext(e, folder.id)}
 					onRename={(name) => changeFolders({ action: "rename-folder", id: folder.id, name })}
 					onRenameDone={() => setRenamingFolderId(null)}
 				/>
@@ -824,11 +938,26 @@ function SessionsSidebar() {
 	});
 
 	return (
+		<>
+		{/* Mobile drawer backdrop: tap outside closes. */}
+		{mobile && (
+			<div
+				aria-hidden="true"
+				data-testid="sidebar-backdrop"
+				onClick={close}
+				className={cn("fixed inset-0 z-40 bg-black/40 transition-opacity duration-200", open ? "opacity-100" : "pointer-events-none opacity-0")}
+			/>
+		)}
 		<aside
-			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
+			className={cn(
+				mobile
+					? cn("lh-safe-y fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] overflow-hidden bg-background transition-transform duration-200", open ? "translate-x-0 shadow-xl" : "-translate-x-full")
+					: cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0"),
+			)}
 			aria-hidden={!open}
+			inert={(mobile && !open) || undefined}
 		>
-			<div className="flex h-full w-72 flex-col border-r bg-background">
+			<div className={cn("flex h-full flex-col border-r bg-background", mobile ? "w-full" : "w-72")}>
 				{/* LH wordmark — the owner's header; close toggle sits at the edge.
 				    Merged chrome (2026-09-17): in Electron this band is the
 				    window's drag surface and starts after the traffic lights
@@ -1051,7 +1180,10 @@ function SessionsSidebar() {
 						<Hint label="Settings" action="open-settings" side="right">
 							<button
 								type="button"
-								onClick={() => openSettings()}
+								onClick={() => {
+									if (mobile) close();
+									openSettings();
+								}}
 								data-testid="settings-entry"
 								className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 							>
@@ -1079,6 +1211,20 @@ function SessionsSidebar() {
 						    hairline — the block is info + a stateful affordance, the
 						    actions above it. Fetched on menu open (the block mounts WITH
 						    the menu); 409 = benign. Renders nothing on a failed read. */}
+						{ctxMove && organization ? (
+							<MoveToFolderList
+								organization={organization}
+								current={placementOf(organization, ctxChatId)?.folderId ?? null}
+								canMove={() => true}
+								onBack={() => setCtxMove(false)}
+								onMove={(parentId) => {
+									const id = ctxChatId;
+									setCtxChatId(null);
+									clearFolderFailure();
+									void changeFolders({ action: "move", kind: "source", id, parentId }).catch(() => {});
+								}}
+							/>
+						) : (<>
 						<button
 							type="button"
 							data-testid="ctx-rename"
@@ -1124,12 +1270,18 @@ function SessionsSidebar() {
 						>
 							Delete…
 						</button>
+						{mobile && organization && (
+							<button type="button" data-testid="ctx-move" onClick={() => setCtxMove(true)} className={MENU_ITEM}>
+								Move to folder…
+							</button>
+						)}
 						{chats?.some((c) => c.id === ctxChatId && c.kind !== "practice") && (
 							<>
 								<div className="my-0.5 border-t border-border/60" aria-hidden="true" />
 								<CoverageMenuBlock chatId={ctxChatId} />
 							</>
 						)}
+						</>)}
 					</MenuShell>
 				)}
 
@@ -1143,6 +1295,20 @@ function SessionsSidebar() {
 						preferredSide="down"
 						menuClass="flex w-52 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
 					>
+						{ctxMove && organization ? (
+							<MoveToFolderList
+								organization={organization}
+								current={organization.folders.find((f) => f.id === ctxFolderId)?.parentId ?? null}
+								canMove={(parentId) => canMoveFolder(organization, ctxFolderId, parentId)}
+								onBack={() => setCtxMove(false)}
+								onMove={(parentId) => {
+									const id = ctxFolderId;
+									setCtxFolderId(null);
+									clearFolderFailure();
+									void changeFolders({ action: "move", kind: "folder", id, parentId }).catch(() => {});
+								}}
+							/>
+						) : (<>
 						<button
 							type="button"
 							data-testid="folder-ctx-rename"
@@ -1173,6 +1339,12 @@ function SessionsSidebar() {
 						>
 							Delete
 						</button>
+						{mobile && (
+							<button type="button" data-testid="folder-ctx-move" onClick={() => setCtxMove(true)} className={MENU_ITEM}>
+								Move to folder…
+							</button>
+						)}
+						</>)}
 					</MenuShell>
 				)}
 
@@ -1192,7 +1364,8 @@ function SessionsSidebar() {
 					}}
 					onDeleted={onFolderDeleted}
 				/>
-			</aside>
+		</aside>
+		</>
 	);
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { usePinchZoom } from "@/components/pinch-zoom";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { MaximizeIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
@@ -701,6 +702,18 @@ export function PlanPopup({ messages, onClose }: { messages: readonly PopupMessa
 		userAdjustedRef.current = true;
 		setView((v) => zoomedGraphView(v, factor, fitZoom, { x: size.w / 2, y: size.h / 2 }, box, size));
 	};
+	// Touch pinch (mobile fork): the wheel path's math, around the fingers.
+	usePinchZoom(
+		viewportRef,
+		(factor, focus) => {
+			userAdjustedRef.current = true;
+			setView((v) => zoomedGraphView(v, factor, fitZoom, focus, box, size));
+		},
+		() => {
+			dragRef.current = null;
+			setPanning(false);
+		},
+	);
 	const fitView = () => {
 		userAdjustedRef.current = false;
 		if (!size.w || !size.h) return;

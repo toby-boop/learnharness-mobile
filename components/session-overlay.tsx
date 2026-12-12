@@ -1,5 +1,6 @@
 "use client";
 
+import { usePinchZoom } from "@/components/pinch-zoom";
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { MaximizeIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -227,6 +228,18 @@ export function MermaidOverlay({
 		userAdjustedRef.current = true;
 		setView((v) => zoomedGraphView(v, factor, fitZoom, { x: size.w / 2, y: size.h / 2 }, box, size));
 	};
+	// Touch pinch (mobile fork): the wheel path's math, around the fingers.
+	usePinchZoom(
+		viewportRef,
+		(factor, focus) => {
+			userAdjustedRef.current = true;
+			setView((v) => zoomedGraphView(v, factor, fitZoom, focus, box, size));
+		},
+		() => {
+			dragRef.current = null;
+			setPanning(false);
+		},
+	);
 	const fitView = () => {
 		userAdjustedRef.current = false;
 		if (!size.w || !size.h) return;

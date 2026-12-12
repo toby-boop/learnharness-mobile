@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from "react";
-import { ChevronRightIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
+import { ChevronRightIcon, FolderIcon, FolderOpenIcon, MoreHorizontalIcon } from "lucide-react";
 import { canMoveFolder, type OrganizationAction, type SourceFolder, type SourceOrganization } from "@/src/core";
 import { EditableSourceName, SOURCE_DRAG_TYPE, SourceDragRow } from "@/components/source-folder-tree";
 import { cn } from "@/lib/utils";
@@ -104,10 +104,12 @@ export function useSidebarDrop(organization: SourceOrganization | undefined, cha
 	return { dropTarget, dropProps, containerProps };
 }
 
-export function SidebarFolderRow({ folder, depth, open, dropActive, renaming, onToggle, onContextMenu, onRename, onRenameDone, draggable, compact = false }: {
+export function SidebarFolderRow({ folder, depth, open, dropActive, renaming, onToggle, onContextMenu, onMore, onRename, onRenameDone, draggable, compact = false }: {
 	folder: SourceFolder; depth: number; open: boolean; dropActive: boolean; renaming: boolean; draggable: boolean; compact?: boolean;
 	onToggle: () => void;
 	onContextMenu: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+	/** Mobile fork: the touch "…" button opens the same folder menu. */
+	onMore?: (event: ReactMouseEvent<HTMLButtonElement>) => void;
 	onRename: (name: string) => Promise<unknown>;
 	onRenameDone: () => void;
 }) {
@@ -127,11 +129,17 @@ export function SidebarFolderRow({ folder, depth, open, dropActive, renaming, on
 				<button type="button" data-testid={`sidebar-folder-${folder.id}`} aria-expanded={open}
 					aria-label={`${open ? "Collapse" : "Expand"} folder ${folder.name}`}
 					onClick={onToggle} onContextMenu={onContextMenu}
-					className={cn("flex w-full items-center gap-1 pr-3 text-left hover:bg-accent", compact ? SIDEBAR_COMPACT_ROW : "py-1.5")}
+					className={cn("flex w-full items-center gap-1 pr-3 text-left hover:bg-accent max-md:pr-10", compact ? SIDEBAR_COMPACT_ROW : "py-1.5")}
 					style={{ paddingLeft: sidebarFolderBox(depth).paddingLeft }}>
 					<ChevronRightIcon aria-hidden="true" className={cn("size-3.5 shrink-0 text-muted-foreground/70", open && "rotate-90")} />
 					<Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
 					<span className={cn("min-w-0 flex-1 truncate", sidebarNameFont(compact))}>{folder.name}</span>
+				</button>
+			)}
+			{!renaming && onMore && (
+				<button type="button" aria-label={`Actions for folder ${folder.name}`} data-testid="sidebar-folder-more" onClick={onMore}
+					className="absolute right-1 top-1/2 z-20 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground md:hidden">
+					<MoreHorizontalIcon className="size-4" />
 				</button>
 			)}
 		</SourceDragRow>

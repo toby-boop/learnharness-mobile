@@ -33,7 +33,7 @@ import {
 	type ReactNode,
 	type RefObject,
 } from "react";
-import { BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
+import { BotIcon, ChevronLeftIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
 import { useInteractionLayers, type CloseOutcome } from "@/components/interaction-layers";
 import {
@@ -61,6 +61,7 @@ import { PluginSettingsPage } from "./plugin-settings-page.tsx";
 import { usePlugins } from "@/components/plugins";
 import { ChatGPTUIProvider } from "./chatgpt-connection.tsx";
 import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
+import { useIsMobile } from "@/lib/use-is-mobile";
 
 /** Owner (2026-09-20): hints earn their place — mechanics-explaining
  *  prose is out; only the keyboard note stays (storage location is a
@@ -239,6 +240,13 @@ export function SettingsDialogBody({
 		};
 	}, []);
 	const [active, setActive] = useState<SectionId>(initialSection);
+	// Phone layout (mobile fork): one pane at a time — the section list,
+	// then the chosen section with a back button. A deep link to a row
+	// lands straight on its section.
+	const mobile = useIsMobile();
+	const [mobilePane, setMobilePane] = useState<"nav" | "content">(initialRow ? "content" : "nav");
+	const showNav = !mobile || mobilePane === "nav";
+	const showContent = !mobile || mobilePane === "content";
 	// A deep-link fired while the dialog is ALREADY open (first exercised by
 	// the wave-6 embedding picker's "Add a provider key first…" link — the
 	// picker itself died with wave 7, the mechanism is general) changes
@@ -404,12 +412,25 @@ export function SettingsDialogBody({
 			aria-modal="true"
 			aria-label="Settings"
 			data-testid="settings-dialog"
-			className="settings-dialog-pop flex h-[620px] max-h-[85vh] w-[920px] max-w-[90vw] flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
+			className="settings-dialog-pop lh-safe-y flex h-[620px] max-h-[85vh] w-[920px] max-w-[90vw] flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl max-md:h-full max-md:max-h-none max-md:w-full max-md:max-w-none max-md:rounded-none max-md:border-0"
 			onClick={(e) => e.stopPropagation()}
 		>
 			{/* Header — the app's quiet CMU title language. */}
-			<header className="flex h-15 shrink-0 items-center gap-3 border-b border-border px-5">
-				<h2 className="font-title text-2xl tracking-tight">Settings</h2>
+			<header className="flex h-15 shrink-0 items-center gap-3 border-b border-border px-5 max-md:h-12 max-md:px-3">
+				{mobile && mobilePane === "content" && (
+					<button
+						type="button"
+						aria-label="Back to settings sections"
+						data-testid="settings-mobile-back"
+						onClick={() => setMobilePane("nav")}
+						className="flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+					>
+						<ChevronLeftIcon className="size-4" />
+					</button>
+				)}
+				<h2 className="font-title text-2xl tracking-tight max-md:truncate max-md:text-xl">
+					{mobile && mobilePane === "content" ? (navSections.find((s) => s.id === selected)?.label ?? "Settings") : "Settings"}
+				</h2>
 				<Hint
 						// Esc closes through the shared interaction owner.
 						label="Close"
@@ -442,7 +463,7 @@ export function SettingsDialogBody({
 				<nav
 					aria-label="Settings sections"
 					data-testid="settings-nav"
-					className="flex min-h-0 w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border p-2"
+					className={`flex min-h-0 w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border p-2 max-md:w-full max-md:border-r-0 ${showNav ? "" : "hidden"}`}
 				>
 					{navSections.map((s, index) => (
 						<div key={s.id} className="shrink-0">
@@ -451,12 +472,15 @@ export function SettingsDialogBody({
 								type="button"
 								data-testid={`settings-nav-${s.id}`}
 								aria-current={selected === s.id}
-								className={`flex w-full items-center gap-2 break-words rounded-sm px-3 py-1.5 text-left font-ui text-sm transition-colors ${
+								className={`flex w-full items-center gap-2 break-words rounded-sm px-3 py-1.5 text-left font-ui text-sm transition-colors max-md:py-3 ${
 									selected === s.id
 										? "bg-accent text-foreground"
 										: "text-muted-foreground hover:bg-accent hover:text-foreground"
 								}`}
-								onClick={() => setActive(s.id)}
+								onClick={() => {
+									setActive(s.id);
+									setMobilePane("content");
+								}}
 							>
 								{s.icon && <s.icon aria-hidden="true" focusable="false" className="size-3.5 shrink-0" />}
 								<span className="min-w-0">{s.label}</span>
@@ -474,7 +498,7 @@ export function SettingsDialogBody({
 				    nothing may shift when the lock engages. */}
 				<div
 					ref={contentRef}
-					className="min-w-0 flex-1 overflow-y-auto"
+					className={`min-w-0 flex-1 overflow-y-auto ${showContent ? "" : "hidden"}`}
 					data-testid="settings-content"
 				>
 					{error && !activePluginId && selected !== "plugins" && selected !== "core-plugins" && (

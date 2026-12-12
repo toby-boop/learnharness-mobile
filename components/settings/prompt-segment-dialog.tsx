@@ -101,7 +101,7 @@ export function PromptSegmentDialog({ name, source, override, mode, returnFocusF
 
 	return <HostDialog open onClose={requestClose} returnFocusFallback={returnFocusFallback} aria-labelledby={titleId} aria-describedby={nameId}
 		backdropProps={{ className: "fixed inset-0 flex items-center justify-center bg-background/80" }}
-		frame={<div aria-busy={busy !== null} data-testid="prompt-segment-dialog" className="settings-dialog-pop mx-4 flex h-[720px] max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-md border border-border bg-card font-ui shadow-xl" />}>
+		frame={<div aria-busy={busy !== null} data-testid="prompt-segment-dialog" className="settings-dialog-pop lh-safe-y mx-4 flex h-[720px] max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-md border border-border bg-card font-ui shadow-xl max-md:mx-0 max-md:h-full max-md:max-h-none max-md:max-w-none max-md:rounded-none max-md:border-0" />}>
 		<header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
 			<div className="min-w-0">
 				<h2 id={titleId} className="text-sm font-semibold">{title}</h2>

@@ -889,3 +889,77 @@ body {
 	outline: 1px solid var(--border);
 	border-radius: 0.25rem;
 }
+
+/* ── Mobile fork: phone layout (portrait, width < 48rem = Tailwind md) ──
+   Desktop is untouched: every rule here is gated by the same width the
+   JS hook (lib/use-is-mobile.ts) and the `max-md:` variant use. */
+
+/* Notch / home-indicator padding for full-height drawers and sheets. */
+@media (width < 48rem) {
+	.lh-safe-y {
+		padding-top: env(safe-area-inset-top);
+		padding-bottom: env(safe-area-inset-bottom);
+	}
+	.lh-safe-bottom {
+		padding-bottom: env(safe-area-inset-bottom);
+	}
+}
+
+/* Touch screens have no hover: the hover-revealed affordances (copy
+   buttons on code/markdown blocks, image overlays) stay visible. */
+@media (hover: none) {
+	.lh-hover-reveal {
+		opacity: 1 !important;
+	}
+}
+
+@media (width < 48rem) {
+	html {
+		/* No double-tap zoom delay; pinch zoom stays available. */
+		touch-action: manipulation;
+		-webkit-text-size-adjust: 100%;
+	}
+	body {
+		padding-left: env(safe-area-inset-left);
+		padding-right: env(safe-area-inset-right);
+	}
+	/* iOS zooms the page on focusing any input under 16px: keep form
+	   fields at 16px on phones. */
+	input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+	textarea,
+	select,
+	[contenteditable="true"] {
+		font-size: max(16px, 1em);
+	}
+	/* Bigger hit targets for menu rows. */
+	:is([data-lh-menu-options] button, [role="menu"] [role="menuitem"]) {
+		min-height: 2.5rem;
+	}
+}
+
+@media (width < 48rem) {
+	/* Full-height shells follow the visual viewport (keyboard-aware; set
+	   by SidebarProvider), falling back to the dynamic viewport. */
+	.h-dvh {
+		height: var(--lh-app-h, 100dvh);
+	}
+	.min-h-dvh {
+		min-height: var(--lh-app-h, 100dvh);
+	}
+}
+
+@media (width < 48rem) {
+	/* Narrower gutters for the transcript column on phones. */
+	.lh-transcript-column {
+		padding-left: 1rem;
+		padding-right: 1rem;
+	}
+}
+
+@media (width < 48rem) {
+	/* Wide content (tables, code) scrolls inside its own wrapper; the
+	   transcript itself never pans sideways on a phone. */
+	[data-session-surface] [role="log"] {
+		overflow-x: clip;
+	}
+}

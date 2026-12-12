@@ -39,6 +39,7 @@ import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { pluginQuestionKeySuppressed, composingQuestionKey } from "./plugin-question-keys";
 import { isTypingSurface } from "@/src/core";
+import { isMobileViewport } from "@/lib/use-is-mobile";
 
 /** Overlay roots whose buttons keep native Enter (hand-rolled menus mark
  *  themselves data-lh-menu; Radix poppers/dialogs carry their own attrs). */
@@ -80,4 +81,12 @@ export function useEnterSubmits(submit: () => void, scopeRef?: RefObject<HTMLEle
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [controller, scopeRef]);
+}
+
+/** Mobile fork: on a phone the on-screen keyboard's Return key is the only
+ *  way to type a newline, so a plain Enter in a multi-line answer/composer
+ *  field inserts a newline and the visible Send button submits. ⌘/Ctrl+Enter
+ *  (hardware keyboards) still submits. */
+export function plainEnterIsNewline(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
+	return !e.metaKey && !e.ctrlKey && isMobileViewport();
 }
