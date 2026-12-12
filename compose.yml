@@ -1,0 +1,29 @@
+name: learnharness
+
+services:
+  learnharness:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/learnharness:local
+    container_name: learnharness
+    restart: unless-stopped
+    shm_size: "512m"
+    ports:
+      - "127.0.0.1:3100:3000"
+      - "127.0.0.1:1455:1455"
+    environment:
+      LH_ALLOWED_HOSTS: "${LH_ALLOWED_HOSTS:?set LH_ALLOWED_HOSTS in .env}"
+      LH_DATA_DIR: "/var/lib/learnharness/data"
+      LH_AUTH_FILE: "/var/lib/learnharness/auth/auth.json"
+      CHROME_PATH: "/usr/bin/chromium"
+      PI_OAUTH_CALLBACK_HOST: "0.0.0.0"
+    volumes:
+      - learnharness_data:/var/lib/learnharness/data
+      - learnharness_auth:/var/lib/learnharness/auth
+
+volumes:
+  learnharness_data:
+    name: learnharness_data
+  learnharness_auth:
+    name: learnharness_auth
