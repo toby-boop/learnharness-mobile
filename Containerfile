@@ -8,7 +8,7 @@ RUN npm ci
 
 COPY . .
 RUN npm run plugins:setup \
-	&& npm run build \
+	&& NODE_OPTIONS=--max-old-space-size=4096 npm run build \
 	&& node scripts/build-server.mjs
 
 FROM docker.io/library/node:24-bookworm-slim AS runner
