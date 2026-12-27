@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { computePopupPlacement, popupAnchorRect, useAnchoredPlacement, type PopupAlign, type PopupPlacement, type PopupSide } from "./anchored-popup-placement";
 import { createPortal } from "react-dom";
+import { useIsMobile } from "@/lib/use-is-mobile";
 import { INTERACTION_LAYER_Z_BASE } from "./host-dialog";
 import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, type CloseOutcome, type CloseReason } from "./interaction-layers";
 
@@ -105,7 +106,8 @@ export function MenuShell({
 	highlightOptions?: boolean;
 }) {
 	const menuRef = useRef<HTMLDivElement>(null);
-	const placed = useAnchoredPlacement({ root: menuRef, content: fitViewport ? menuRef : undefined, anchorRef, anchorTestid, getAnchorRect, preferredSide, align });
+	const mobile = useIsMobile();
+	const placed = useAnchoredPlacement({ root: menuRef, content: fitViewport || mobile ? menuRef : undefined, anchorRef, anchorTestid, getAnchorRect, preferredSide, align });
 	const focusedOnceRef = useRef(false);
 	const controller = useInteractionLayers();
 	const anchor = () => {

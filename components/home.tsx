@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { isMobileViewport } from "@/lib/use-is-mobile";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
 import { ChevronDownIcon, DumbbellIcon } from "lucide-react";
@@ -105,6 +106,21 @@ function RecordSwitcher({ records, current, onPick }: { records: readonly HomeRe
 }
 
 const TOP_ROW = "pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 py-2";
+
+// The graph and its overlays stay full-bleed. Only the introductory copy
+// needs to clear the dock as the toolbar wraps or the keyboard appears.
+function measureHomeDock(dock: HTMLDivElement | null) {
+	const parent = dock?.parentElement;
+	if (!dock || !parent || typeof ResizeObserver === "undefined") return;
+	const measure = () => parent.style.setProperty("--lh-home-dock", `${dock.offsetHeight}px`);
+	const observer = new ResizeObserver(measure);
+	observer.observe(dock, { box: "border-box" });
+	measure();
+	return () => {
+		observer.disconnect();
+		parent.style.removeProperty("--lh-home-dock");
+	};
+}
 
 /**
  * Home — the knowledge graph is the main view, full-bleed edge to edge
@@ -347,8 +363,8 @@ export function Home({
 			    OVER the graph (no gradient: the graph runs clean under it to the
 			    bottom edge). Matches chat.tsx's DOCK geometry (max-w-[46rem]
 			    px-4) so nothing shifts when a session starts (owner). */}
-			{kinds.length > 0 && !recordPending && <div className="pointer-events-none absolute inset-x-0 bottom-0 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-				<div className="pointer-events-auto mx-auto w-full max-w-[46rem] px-4">
+			{kinds.length > 0 && !recordPending && <div ref={measureHomeDock} className="pointer-events-none absolute inset-x-0 bottom-0 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+				<div className="pointer-events-auto mx-auto w-full max-w-[46rem] px-4 max-md:max-h-[calc(var(--lh-app-h,100dvh)-5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-md:overflow-y-auto max-md:overscroll-contain">
 					{/* The pick bar (owner vision, 2026-10-04): the chain
 					    table's selection is PERSISTENT — picked
 					    propositions show here as a count + Clear in EITHER
@@ -396,7 +412,7 @@ export function Home({
 							sendLabel="Start session"
 							onEscape={dictation.active ? dictation.cancel : undefined}
 							placeholder={shape === "free" ? "Ask anything…" : practiceShaped ? "What do you want to practice?" : "What do you want to learn?"}
-							autoFocus
+							autoFocus={!isMobileViewport()}
 						/>
 					</div>
 					{/* Same as the chat view's under-composer stats bar (owner) — no
@@ -416,7 +432,7 @@ export function Home({
 										aria-pressed={mode === kind.id}
 										onClick={() => setMode(kind.id)}
 										className={
-											"flex min-w-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors " +
+											"flex min-w-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors max-md:min-h-10 max-md:text-xs " +
 											(mode === kind.id
 												? "bg-accent text-foreground"
 												: "text-muted-foreground hover:text-foreground")

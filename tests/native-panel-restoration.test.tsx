@@ -15,6 +15,7 @@ import { findCurrentSurfaceBoundary } from "../components/plugin-surface-targets
 import { rightPanelLayouts, type PanelLayout } from "../components/right-panel-layout.ts";
 import { NATIVE_SIDE_PANEL, NATIVE_SIDE_PANEL_IDENTITY } from "../components/right-panel-state.ts";
 import { NATIVE_PLAN_IDENTITY } from "../components/session-plan-opening.ts";
+import { MOBILE_QUERY } from "../lib/use-is-mobile.ts";
 import type { ChatKind, LhMessage, PlanTree, SideChatThread, PluginInfo, PluginSessionShape, PluginSidePanelRegistration } from "../src/core/index.ts";
 import { mountPluginChrome, pluginInfo } from "./helpers/plugin-chrome.tsx";
 
@@ -43,7 +44,8 @@ const listed = (threads = [thread], answering: Record<string, string> = {}) => R
 
 /** Real Chat, page boundary, right split, storage and plugin registration;
  * only the browser APIs and same-origin record reads are synthetic. */
-async function fixture(storage = new Map<string, string>(), { list = () => listed(), recordMessages = messages, kind, initialShape, initialKindAppearance, catalogFetch }: {
+async function fixture(storage = new Map<string, string>(), { list = () => listed(), recordMessages = messages, kind, initialShape, initialKindAppearance, catalogFetch, mobile = false }: {
+	mobile?: boolean;
 	list?: () => Response | Promise<Response>; recordMessages?: LhMessage[]; kind?: ChatKind; initialShape?: PluginSessionShape;
 	initialKindAppearance?: React.ComponentProps<typeof Chat>["initialKindAppearance"]; catalogFetch?: typeof fetch;
 } = {}) {
@@ -76,10 +78,17 @@ async function fixture(storage = new Map<string, string>(), { list = () => liste
 				Object.defineProperty(object, key, { configurable: true, ...descriptor });
 			};
 			define(globalThis, "ResizeObserver", { value: class { observe() {} unobserve() {} disconnect() {} } });
+			if (mobile) define(dom.window, "matchMedia", { value: (query: string) => ({
+				matches: query === MOBILE_QUERY, addEventListener() {}, removeEventListener() {},
+			}) });
 			define(dom.window, "location", { value: new URL("http://fixture/chat/one") });
 			define(dom.window, "localStorage", { value: { getItem: (key: string) => storage.get(key) ?? null,
 				setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } });
 			define(dom.window.HTMLElement.prototype, "getAnimations", { value: () => [] });
+			define(dom.window.HTMLInputElement.prototype, "select", { value() {} });
+			define(dom.window.HTMLElement.prototype, "scrollTo", { value(this: HTMLElement, options: ScrollToOptions) {
+				if (options.top !== undefined) this.scrollTop = options.top;
+			} });
 			define(dom.window.HTMLElement.prototype, "animate", { value: () => ({ cancel() {}, finished: Promise.resolve() }) });
 			define(dom.window.HTMLElement.prototype, "offsetWidth", { get(this: HTMLElement) { return this.clientWidth; } });
 			return () => { for (const { object, key, descriptor } of previous.reverse()) {
@@ -400,6 +409,63 @@ for (const presentation of ["open", "reveal"] as const) for (const status of ["p
 const planLayout: PanelLayout = { entries: [{ id: NATIVE_PLAN_IDENTITY }, { id: pluginIdentity }],
 	recent: [NATIVE_PLAN_IDENTITY, pluginIdentity], active: pluginIdentity, visible: true };
 const planPopup = () => document.querySelector<HTMLElement>('[data-testid="plan-popup"]');
+
+test("mobile title editing leaves Enter and Escape to the input method during composition", async () => {
+	const f = await fixture(undefined, { mobile: true });
+	try {
+		await f.clickSelector("button[data-plugin-chrome-title]");
+		const editor = document.querySelector<HTMLInputElement>("input[data-plugin-chrome-title]");
+		assert.ok(editor);
+		const keyDown = (key: string, isComposing: boolean, keyCode: number) => act(async () => {
+			const event = Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key, isComposing, keyCode });
+			editor.dispatchEvent(event);
+		});
+		await keyDown("Enter", true, 13);
+		await keyDown("Escape", false, 229);
+		assert.ok(editor.isConnected);
+		await keyDown("Escape", false, 27);
+		assert.ok(!editor.isConnected);
+		f.assertReadOnly();
+	} finally { await f.close(); }
+});
+
+for (const mobile of [false, true]) test(`Structure jump reveals the passage and retains the tab (mobile=${mobile})`, async () => {
+	const f = await fixture(undefined, { mobile, recordMessages: planMessages });
+	try {
+		await f.clickSelector('[data-testid="session-structure-chip"]');
+		const panel = f.panel();
+		const tab = panel.getSnapshot().active;
+		assert.ok(tab);
+		assert.equal(panel.getSnapshot().visible, true);
+		await f.clickSelector('[data-session-structure] button[aria-label="You: Understood."]');
+		assert.ok(document.querySelector("[data-source-arrival]"));
+		assert.equal(panel.getSnapshot().visible, !mobile);
+		assert.equal(panel.getSnapshot().active, tab);
+		if (mobile) {
+			await f.clickSelector('[data-testid="session-structure-chip"]');
+			assert.equal(panel.getSnapshot().visible, true);
+			assert.equal(panel.getSnapshot().active, tab);
+		}
+		f.assertReadOnly();
+	} finally { await f.close(); }
+});
+
+test("mobile Plan chip reveals a hidden pinned Plan and keeps its live diagram", async () => {
+	const f = await fixture(stored({ ...planLayout, visible: false }, 2), { mobile: true, recordMessages: planMessages });
+	try {
+		const popup = planPopup();
+		assert.ok(popup);
+		const chip = '[data-testid="plan-chip"]';
+		assert.equal(document.querySelector(chip)?.getAttribute("aria-expanded"), "false");
+		await f.clickSelector(chip);
+		const { entries, visible, active } = f.panel().getSnapshot();
+		assert.equal(visible, true);
+		assert.equal(entries.find(entry => entry.id === active)?.identity?.[0], NATIVE_PLAN_IDENTITY[0]);
+		assert.equal(planPopup(), popup);
+		assert.equal(document.querySelector(chip)?.getAttribute("aria-expanded"), "true");
+		f.assertReadOnly();
+	} finally { await f.close(); }
+});
 
 test("actual Chat restores Plan straight into its tab from saved session content; Unpin returns only a live cover", async () => {
 	const f = await fixture(stored(planLayout, 2), { recordMessages: planMessages });

@@ -158,26 +158,26 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 				{readOnlyReason != null && <p className="font-ui text-xs text-muted-foreground">This session is read-only. {readOnlyReason}</p>}
 				<div className="flex items-end gap-1.5">
 					<div data-testid="side-composer-surface" className="relative min-w-0 flex-1 rounded-[10px] border bg-card focus-within:border-primary/50">
-					<Textarea ref={inputRef} aria-label="Side question" data-testid="side-thread-input" className="min-h-9 resize-none border-0 bg-transparent pr-14 font-prose text-sm shadow-none focus-visible:ring-0 dark:bg-transparent" rows={1}
+					<Textarea ref={inputRef} aria-label="Side question" data-testid="side-thread-input" className="min-h-9 resize-none border-0 bg-transparent pr-14 font-prose text-sm shadow-none focus-visible:ring-0 dark:bg-transparent max-md:min-h-10 max-md:max-h-[min(10rem,calc(var(--lh-app-h,100dvh)/3))] max-md:overflow-y-auto max-md:pr-16" rows={1}
 						value={question} maxLength={SIDE_QUESTION_MAX_CHARS} placeholder={sideThreadPlaceholder(state)} onChange={(event) => changeDraft(event.target.value)}
 						onKeyDown={(event) => {
 							if (event.nativeEvent.isComposing || !isInteractionScopeEligible(inputRef.current, controller)) return;
 							if (event.key === "Enter" && !plainEnterIsNewline(event) && (!event.shiftKey || event.metaKey || event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); void submit(); }
 							else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
 						}} />
-					{dictation && <div className="absolute right-1 bottom-1 flex h-7 items-center gap-1">
+					{dictation && <div className="absolute right-1 bottom-1 flex h-7 items-center gap-1 max-md:right-0 max-md:bottom-0 max-md:h-10">
 						{dictation.phase === "recording" && <SideInputMeter levelRef={dictation.levelRef} />}
 						<button ref={dictation.controlRef} type="button" data-testid="side-dictation-toggle"
 						aria-label={dictation.active ? "Stop side dictation" : "Start side dictation"} aria-pressed={dictation.active}
 						title={dictation.error ?? (dictation.active ? "Stop side dictation" : "Dictate side question")}
 						disabled={dictation.blocked || dictation.phase === "stopping"} onClick={event => { if (isInteractionScopeEligible(event.currentTarget, controller)) dictation.toggle(); }}
-						className={`flex size-7 items-center justify-center rounded-md transition-colors disabled:opacity-40 ${dictation.active ? "bg-error/15 text-error" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
+						className={`flex size-7 items-center justify-center rounded-md transition-colors disabled:opacity-40 max-md:size-10 ${dictation.active ? "bg-error/15 text-error" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
 						<Mic aria-hidden="true" className="size-3.5" />
 					</button></div>}
 					</div>
 					<button type="button" aria-label={state.answering ? "Stop side answer" : "Send side question"}
 						disabled={!state.answering && (readOnlyReason != null || (!question.trim() && !dictation?.active))} onClick={state.answering ? onStop : () => void submit()}
-						className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] transition-colors ${state.answering ? "bg-secondary text-foreground hover:bg-accent" : "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40"}`}>
+						className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] transition-colors max-md:size-10 ${state.answering ? "bg-secondary text-foreground hover:bg-accent" : "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40"}`}>
 						{state.answering ? <Square aria-hidden="true" className="size-4" /> : <CornerDownLeft aria-hidden="true" className="size-5" />}
 					</button>
 				</div>
@@ -232,7 +232,7 @@ export function SideThreadPopover({ state, chatId, composer, dockAnchor, onIniti
 	}, [mobile, state.restored, controller]);
 	if (mobile) {
 		return <div ref={boxRef} role="dialog" aria-label="Side question" data-testid="side-thread-popover"
-			style={{ position: "fixed", inset: 0, zIndex: 60, paddingTop: "calc(0.75rem + env(safe-area-inset-top))", paddingBottom: "env(safe-area-inset-bottom)" }} className="lh-no-drag flex flex-col overflow-hidden bg-background px-3 text-sm">
+			style={{ position: "fixed", inset: 0, zIndex: 60, paddingTop: "calc(0.75rem + env(safe-area-inset-top))", paddingBottom: "env(safe-area-inset-bottom)" }} className="lh-no-drag flex h-dvh flex-col overflow-hidden bg-background px-3 text-sm">
 			<SideThreadBody key={state.threadId} state={state} chatId={chatId} {...handlers} />
 		</div>;
 	}

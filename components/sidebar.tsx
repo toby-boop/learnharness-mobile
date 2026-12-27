@@ -165,6 +165,9 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		if (!mobile || !vv) return;
 		const root = document.documentElement;
 		const sync = () => {
+			// Pinch zoom changes the visual viewport too. Let the user pan
+			// the magnified page without resizing or resetting it.
+			if (vv.scale !== 1) return;
 			root.style.setProperty("--lh-app-h", `${Math.round(vv.height)}px`);
 			if (window.scrollY !== 0) window.scrollTo(0, 0);
 		};
@@ -400,7 +403,7 @@ export function SessionRow({
 			data-testid={kbdSelected ? "session-row-kbd" : "session-row"}
 			data-session-id={chat.id}
 			className={cn(
-				"relative flex w-full items-center gap-2 pr-3 text-left hover:bg-accent max-md:pr-10",
+				"relative flex w-full items-center gap-2 pr-3 text-left hover:bg-accent max-md:pr-12",
 				compact ? SIDEBAR_COMPACT_ROW : "py-2",
 				active && "bg-accent",
 				kbdSelected && !active && "bg-accent/60 ring-1 ring-inset ring-border",
@@ -517,7 +520,7 @@ function RowMoreButton({ label, onOpen }: { label: string; onOpen: (e: React.Mou
 			aria-label={label}
 			data-testid="sidebar-row-more"
 			onClick={onOpen}
-			className="absolute right-1 top-1/2 z-20 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground md:hidden"
+			className="absolute right-1 top-1/2 z-20 flex size-10 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground md:hidden"
 		>
 			<MoreHorizontalIcon className="size-4" />
 		</button>
@@ -525,6 +528,7 @@ function RowMoreButton({ label, onOpen }: { label: string; onOpen: (e: React.Mou
 }
 
 const MENU_ITEM = "flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent max-md:py-2.5 max-md:text-sm";
+const SESSION_ACTION = "flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-md:min-h-10";
 
 /** The move list shared by the session and folder menus (mobile fork). */
 function MoveToFolderList({ organization, current, canMove, onMove, onBack }: {
@@ -578,7 +582,7 @@ function SessionsSidebar() {
 	const pathname = usePathname();
 	const router = useRouter();
 	const { open: openSettings } = useSettingsDialog();
-	// Mobile drawer: every navigation lands on the content, drawer shut.
+	// The router also handles changes outside the drawer (e.g. Back).
 	useEffect(() => {
 		if (mobile) close();
 	}, [pathname, mobile, close]);
@@ -589,9 +593,12 @@ function SessionsSidebar() {
 	   sessionless draft view; the session is created only when the first
 	   message is sent (and that message becomes its title). Search: a
 	   client-side filter over the poll snapshot — no server round trip. */
-	const newSession = useCallback(() => {
-		router.push("/chat/new");
-	}, [router]);
+	// Picking the current page or changing only a draft's query leaves
+	// pathname unchanged. Dismiss the drawer on the selection itself.
+	const navigate = (href: string) => {
+		if (mobile) close();
+		router.push(href);
+	};
 
 	/* FUZZY (owner round 8, 2026-10-05): subsequence match ranked by
 	 * fuzzyScore — prefix beats word-boundary beats scattered. FOLDERS
@@ -932,7 +939,7 @@ function SessionsSidebar() {
 							kbdSelected={kbdId === c.id}
 							onOpen={() => {
 								setKbdIndex(null);
-								router.push(`/chat/${c.id}`);
+								navigate(`/chat/${c.id}`);
 							}}
 							onContextMenu={(e) => openContext(e, c)}
 						/>
@@ -1000,7 +1007,7 @@ function SessionsSidebar() {
 			aria-hidden={!open}
 			inert={(mobile && !open) || undefined}
 		>
-			<div className={cn("flex h-full flex-col border-r bg-background", mobile ? "w-full" : "w-72")}>
+			<div className={cn("flex h-full flex-col border-r bg-background", mobile ? "w-full overflow-y-auto overscroll-contain" : "w-72")}>
 				{/* LH wordmark — the owner's header; close toggle sits at the edge.
 				    Merged chrome (2026-09-17): in Electron this band is the
 				    window's drag surface and starts after the traffic lights
@@ -1023,6 +1030,7 @@ function SessionsSidebar() {
 					>
 						<Link
 							href="/"
+							onNavigate={mobile ? close : undefined}
 							aria-label="Home"
 							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
 						>
@@ -1048,8 +1056,8 @@ function SessionsSidebar() {
 						type="button"
 						data-testid="new-session"
 						title="Teaching"
-						onClick={() => void newSession()}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						onClick={() => navigate("/chat/new")}
+						className={SESSION_ACTION}
 					>
 						<PlusIcon className="size-3 shrink-0" />
 						<span className="min-w-0 truncate">Teaching</span>
@@ -1059,8 +1067,8 @@ function SessionsSidebar() {
 						type="button"
 						data-testid="new-session-practice"
 						title="Practice"
-						onClick={() => router.push("/chat/new?mode=practice")}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						onClick={() => navigate("/chat/new?mode=practice")}
+						className={SESSION_ACTION}
 					>
 						<DumbbellIcon className="size-3 shrink-0" />
 						<span className="min-w-0 truncate">Practice</span>
@@ -1074,8 +1082,8 @@ function SessionsSidebar() {
 							type="button"
 							data-testid={`new-session-kind-${kind.id}`}
 							title={kind.label}
-							onClick={() => router.push(`/chat/new?kind=${encodeURIComponent(kind.id)}`)}
-							className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+							onClick={() => navigate(`/chat/new?kind=${encodeURIComponent(kind.id)}`)}
+							className={SESSION_ACTION}
 						>
 							<SessionKindIcon icon={kind.icon} className="size-3" />
 							<span className="min-w-0 truncate">{kind.label}</span>
@@ -1087,7 +1095,7 @@ function SessionsSidebar() {
 				<div className="mx-3 mb-2 flex items-center gap-2">
 					<span className="text-xs uppercase tracking-widest text-muted-foreground/70">Sessions</span>
 					<Hint label="Search sessions" action="sessions-search" side="bottom">
-					<span className="relative flex-1">
+					<span className="relative min-w-0 flex-1">
 						<Input
 							ref={searchRef}
 							data-testid="session-search"
@@ -1133,14 +1141,14 @@ function SessionsSidebar() {
 									const target = shown![kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
 									if (!target) return;
 									e.preventDefault();
-									router.push(`/chat/${target.id}`);
+									navigate(`/chat/${target.id}`);
 									setKbdIndex(null);
 									e.currentTarget.blur();
 								}
 							}}
 							placeholder="Search…"
 							aria-label="Search sessions"
-							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60"
+							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60 max-md:h-10"
 						/>
 						<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
 					</span>
@@ -1152,7 +1160,7 @@ function SessionsSidebar() {
 								aria-label="Add folder"
 								data-testid="sidebar-add-folder"
 								onClick={() => setCreatingFolder({ parentId: null })}
-								className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+								className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-md:size-10"
 							>
 								<FolderPlusIcon className="size-3.5" />
 							</button>
@@ -1176,7 +1184,7 @@ function SessionsSidebar() {
 							data-testid={`kind-filter-${f}`}
 							onClick={() => setFilter(f)}
 							className={cn(
-								"min-w-0 flex-1 truncate rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
+								"min-w-0 flex-1 truncate rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors max-md:min-h-10 max-md:basis-auto max-md:px-1",
 								kindFilter === f
 									? "bg-accent text-foreground"
 									: "text-muted-foreground hover:text-foreground",
@@ -1197,7 +1205,7 @@ function SessionsSidebar() {
 
 				{/* The bar overlays the rows (owner polish round): rules and
 				    highlights run to the edge; it shows while scrolling/hovering. */}
-				<OverlayScrollArea scrollRef={listRef} data-testid="session-list" className="flex flex-col" {...folderDrop.containerProps}>
+				<OverlayScrollArea scrollRef={listRef} data-testid="session-list" areaClassName="max-md:min-h-28" className="flex flex-col" {...folderDrop.containerProps}>
 					{(creatingFolder?.parentId === null || (rows !== null && rows.length > 0)) && (
 						// isolate: the folder rules sit at z-10 above the rows; keep that
 						// inside this list so they don't paint over a floating side question
@@ -1244,7 +1252,7 @@ function SessionsSidebar() {
 									openSettings();
 								}}
 								data-testid="settings-entry"
-								className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+								className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-md:min-h-10"
 							>
 								<SettingsIcon className="size-3" />
 								Settings

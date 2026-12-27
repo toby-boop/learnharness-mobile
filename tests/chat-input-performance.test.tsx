@@ -7,9 +7,11 @@ import { afterEach, describe, it } from "node:test";
 import { parseHTML } from "linkedom";
 import type { Root } from "react-dom/client";
 import { ChatSessionComposer } from "../components/composer.tsx";
+import { CitationCommentEditor } from "../components/citation-comment-editor.tsx";
 import { ReadingThinkingField } from "../components/reading-thinking.tsx";
 import { readPathInput } from "../components/path-input-dom.ts";
 import { appendToPrimaryInput, joinDictation } from "../components/dictation.tsx";
+import { MOBILE_QUERY } from "../lib/use-is-mobile.ts";
 
 const { window, document } = parseHTML("<html><body><div id='root'></div></body></html>");
 let active: Element = document.body;
@@ -67,6 +69,46 @@ function editorIn(host: HTMLElement): HTMLElement {
 }
 
 describe("session text fields keep keystrokes local", () => {
+	it("phone Return keeps reading thoughts and citation comments editable, while modified Return still acts", async t => {
+		let mobile = true;
+		const original = Object.getOwnPropertyDescriptor(window, "matchMedia");
+		Object.defineProperty(window, "matchMedia", { configurable: true, value: (query: string) => ({
+			matches: mobile && query === MOBILE_QUERY, addEventListener() {}, removeEventListener() {},
+		}) });
+		t.after(() => {
+			if (original) Object.defineProperty(window, "matchMedia", original);
+			else Reflect.deleteProperty(window, "matchMedia");
+		});
+		let opened = 0;
+		const saves: boolean[] = [];
+		const host = await mount(<>
+			<ReadingThinkingField value="notes" revision={0} onChange={() => {}} claim={false} onOpen={() => { opened++; }} />
+			<CitationCommentEditor initial="comment" onDraftChange={() => {}} onCancel={() => {}} onSave={(_, send) => saves.push(send)} />
+		</>);
+		const reading = editorIn(host);
+		const comment = host.querySelector("textarea")!;
+		const press = (field: HTMLElement, ctrlKey = false) => {
+			const event = Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), {
+				key: "Enter", ctrlKey, metaKey: false, shiftKey: false, altKey: false,
+			});
+			field.dispatchEvent(event);
+			return event.defaultPrevented;
+		};
+		assert.equal(press(reading), false);
+		assert.equal(press(comment), false);
+		assert.equal(opened, 0);
+		assert.deepEqual(saves, []);
+		assert.equal(press(reading, true), true);
+		assert.equal(press(comment, true), true);
+		assert.equal(opened, 1);
+		assert.deepEqual(saves, [true]);
+		mobile = false;
+		assert.equal(press(reading), true);
+		assert.equal(press(comment), true);
+		assert.equal(opened, 2);
+		assert.deepEqual(saves, [true, false]);
+	});
+
 	it("updates composer and send affordance without rerendering the chat owner per change", async () => {
 		let parentRenders = 0;
 		let latest = "";

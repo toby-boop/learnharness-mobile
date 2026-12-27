@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { isMobileViewport } from "@/lib/use-is-mobile";
 
 export type PopupSide = "up" | "down";
 export type PopupAlign = "left" | "right";
@@ -26,7 +27,7 @@ export function popupAnchorRect({ getAnchorRect, anchorRef, anchorTestid }: Anch
 
 /** Menus keep their original edge alignment and 96px minimum cap. Freeform
  * popovers clamp to the real room on both axes, including narrow windows. */
-export function computePopupPlacement(rect: AnchorRect, viewport: { width: number; height: number }, contentHeight: number,
+export function computePopupPlacement(rect: AnchorRect, viewport: { width: number; height: number; layoutHeight?: number }, contentHeight: number,
 	preferredSide: PopupSide, align: PopupAlign, freeform?: { width: number; gap?: number }): PopupPlacement {
 	const gap = freeform?.gap ?? 4;
 	const edgeY = freeform ? Math.min(EDGE, viewport.height / 2) : EDGE;
@@ -48,7 +49,10 @@ export function computePopupPlacement(rect: AnchorRect, viewport: { width: numbe
 		const left = align === "right" ? rect.right - width : rect.left;
 		horizontal = { left: Math.max(edge, Math.min(viewport.width - edge - width, left)), maxWidth };
 	}
-	const vertical: Record<string, number> = side === "down" ? { top } : { bottom };
+	// A fixed bottom is measured from the layout viewport even when the
+	// keyboard leaves only the shorter visual viewport available.
+	const keyboardHeight = (viewport.layoutHeight ?? viewport.height) - viewport.height;
+	const vertical: Record<string, number> = side === "down" ? { top } : { bottom: bottom + keyboardHeight };
 	return { side, style: { ...horizontal, ...vertical }, maxHeight };
 }
 
@@ -79,17 +83,19 @@ export function useAnchoredPlacement({ root, content, anchorRef, anchorTestid, g
 		let raf = 0;
 		let stopped = false;
 		let dirty = false;
-		let previous: { rect: AnchorRect; width: number; height: number } | undefined;
+		let previous: { rect: AnchorRect; width: number; height: number; layoutHeight: number } | undefined;
 		const place = (force: boolean) => {
 			if (tracking && !admitProbe.current?.()) { previous = undefined; return; }
 			const rect = popupAnchorRect({ getAnchorRect: rectReader.current, anchorRef, anchorTestid }, doc);
 			const element = root.current;
 			if (!rect || !element) return;
-			const { innerWidth: width, innerHeight: height } = win;
-			if (!force && previous && previous.width === width && previous.height === height &&
+			const { innerWidth: width, innerHeight: layoutHeight } = win;
+			const visual = win.visualViewport;
+			const height = visual && visual.scale === 1 && isMobileViewport() ? Math.min(visual.height, layoutHeight) : layoutHeight;
+			if (!force && previous && previous.width === width && previous.height === height && previous.layoutHeight === layoutHeight &&
 				previous.rect.top === rect.top && previous.rect.bottom === rect.bottom && previous.rect.left === rect.left && previous.rect.right === rect.right) return;
-			previous = { rect, width, height };
-			const p = computePopupPlacement(rect, { width, height }, element.scrollHeight,
+			previous = { rect, width, height, layoutHeight };
+			const p = computePopupPlacement(rect, { width, height, layoutHeight }, element.scrollHeight,
 				preferredSide, align, content && { width: element.getBoundingClientRect().width, gap });
 			const old = committedPlacement.current;
 			if (old && old.side === p.side && old.maxHeight === p.maxHeight &&
@@ -121,12 +127,14 @@ export function useAnchoredPlacement({ root, content, anchorRef, anchorTestid, g
 		}
 		win.addEventListener("scroll", rePlace, true);
 		win.addEventListener("resize", rePlace);
+		win.visualViewport?.addEventListener("resize", rePlace);
 		return () => {
 			stopped = true;
 			observer?.disconnect();
 			cancelAnimationFrame(raf);
 			win.removeEventListener("scroll", rePlace, true);
 			win.removeEventListener("resize", rePlace);
+			win.visualViewport?.removeEventListener("resize", rePlace);
 		};
 	}, [anchorRef, anchorTestid, preferredSide, align, root, content, gap, portal, tracking, suspended]);
 	return placed;

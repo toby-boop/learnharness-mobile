@@ -98,7 +98,7 @@ export function GraphFolderFilterControl({ organization, listed, selected, onCha
 		const check = graphFolderCheck(organization, selected, folder.id, listed);
 		return (
 			<div key={folder.id}>
-				<label data-testid={`graph-folder-option-${folder.id}`} className="flex cursor-pointer items-center gap-1.5 rounded-md py-1 pr-2 hover:bg-accent has-[:focus-visible]:bg-accent"
+				<label data-testid={`graph-folder-option-${folder.id}`} className="flex cursor-pointer items-center gap-1.5 rounded-md py-1 pr-2 hover:bg-accent has-[:focus-visible]:bg-accent max-md:min-h-10"
 					style={{ paddingLeft: 8 + depth * 18 }}>
 					<TreeCheckbox data-folder-filter-control checked={check.checked} indeterminate={check.indeterminate}
 						aria-label={`Show folder ${folder.name}`}
@@ -125,7 +125,7 @@ export function GraphFolderFilterControl({ organization, listed, selected, onCha
 						setOpen(!open);
 					}}
 					className={cn(
-						"flex h-9 items-center gap-1.5 rounded-xl transition-colors hover:bg-accent",
+						"flex h-9 items-center gap-1.5 rounded-xl transition-colors hover:bg-accent max-md:size-10 max-md:justify-center max-md:[&>span]:sr-only",
 						activeCount > 0
 							? "border border-primary/60 bg-card/85 px-2.5 text-foreground shadow-lg backdrop-blur"
 							: cn("w-[38px] justify-center", open ? "text-foreground" : "text-muted-foreground hover:text-foreground"),
@@ -141,7 +141,7 @@ export function GraphFolderFilterControl({ organization, listed, selected, onCha
 			    controls and node card. It stays below covers and floating windows. */}
 			{open && (
 				<div ref={panelRef} role="group" aria-label="Show folders" tabIndex={-1} data-testid="graph-folder-filter-panel"
-					className="absolute left-0 top-full z-20 mt-2 flex max-h-[60vh] w-64 flex-col rounded-xl border bg-card/85 p-2 shadow-lg backdrop-blur">
+					className="absolute left-0 top-full z-20 mt-2 flex max-h-[60vh] w-64 flex-col rounded-xl border bg-card/85 p-2 shadow-lg backdrop-blur max-md:max-h-[calc(var(--lh-app-h,100dvh)*0.6)] max-md:max-w-[calc(100vw-4rem)]">
 					<div className="mb-1 flex items-center justify-between gap-2 px-2">
 						<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Show folders</span>
 						{activeCount > 0 && (

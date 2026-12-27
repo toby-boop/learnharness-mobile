@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { isMobileViewport } from "@/lib/use-is-mobile";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
 import { Conversation, ConversationContent, ConversationEmptyState } from "@/components/ai-elements/conversation";
@@ -196,10 +197,11 @@ export function DraftShell({
 					{/* The pointer-events pattern (953b22b): the sticky wrapper is
 					    pointer-events-none so nothing here blocks the empty-state
 					    area; the blob and the stats row re-enable it themselves. */}
-					<div className="lh-safe-bottom pointer-events-none sticky bottom-0 mt-auto min-w-0 flex-1">
-						<Conversation className="h-full min-w-0 flex-1" initial="instant">
-							<ConversationContent className="min-h-full gap-0 p-0">
+					<div className="lh-safe-bottom pointer-events-none sticky bottom-0 mt-auto min-w-0 flex-1 max-md:flex max-md:h-full max-md:min-h-0 max-md:flex-col max-md:pt-13">
+						<Conversation className="h-full min-w-0 flex-1 max-md:pointer-events-auto max-md:h-auto max-md:min-h-0" initial="instant">
+							<ConversationContent className="min-h-full gap-0 p-0 max-md:justify-center">
 								<ConversationEmptyState
+									className="max-md:h-auto max-md:p-3"
 									title={pluginKind ? (pluginKind.available && pluginKind.label ? `New ${pluginKind.label} session` : "New session") : mode === "practice" ? "New practice session" : "New session"}
 									description={
 										mode === "free" ? undefined
@@ -211,8 +213,8 @@ export function DraftShell({
 								/>
 							</ConversationContent>
 						</Conversation>
-						<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
-						<div className="bg-background pb-4">
+						<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent max-md:hidden" />
+						<div className="bg-background pb-4 max-md:pointer-events-auto max-md:overflow-y-auto max-md:overscroll-contain">
 							<div className={DOCK}>
 								<ComposerActions
 									picker={(picks.length > 0 || graphPicks) && (
@@ -236,7 +238,7 @@ export function DraftShell({
 										onStop={() => {}}
 										canSend={canSend}
 										inputRef={composerInputRef}
-										autoFocus
+										autoFocus={!isMobileViewport()}
 										onEscape={dictation.active ? dictation.cancel : undefined}
 										// The opening question, same as the graph view's new-session
 										// input (owner refinement round, 2026-09-24) — no lesson has

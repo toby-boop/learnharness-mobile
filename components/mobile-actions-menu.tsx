@@ -70,7 +70,7 @@ export function MobileActionsMenu({ onRename }: { onRename?: () => void }) {
 				aria-expanded={open}
 				data-testid="mobile-actions"
 				onClick={() => setOpen((v) => !v)}
-				className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground md:hidden"
+				className="sticky right-0 flex size-10 shrink-0 items-center justify-center rounded-md bg-background text-muted-foreground hover:bg-accent hover:text-foreground md:hidden"
 			>
 				<MoreVerticalIcon className="size-4" />
 			</button>

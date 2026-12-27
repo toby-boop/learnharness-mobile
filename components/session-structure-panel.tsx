@@ -109,7 +109,7 @@ const questionIcons: Record<OverviewQuestionStatus, typeof CheckIcon> = {
 	correct: CheckIcon, incorrect: XIcon, answered: MinusIcon, dismissed: MinusIcon, pending: CircleHelpIcon, "did not know": MinusIcon,
 };
 
-const rowClass = "relative flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent";
+const rowClass = "relative flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent max-md:min-h-10";
 const reading = "font-prose text-(length:--lh-prose-size) leading-snug";
 const readingDetail = "font-prose text-[length:calc(var(--lh-prose-size)*0.875)] leading-snug";
 // Use the transcript's configurable Markdown weight without its H1–H6
@@ -274,9 +274,9 @@ export function SessionStructurePanel({ phases, plan = null, planStatus, filters
 				</section>)}
 			</div>}
 		</OverlayScrollArea>
-		<div role="group" aria-label="Show in session structure" className="flex shrink-0 flex-wrap items-center gap-1 border-t border-border px-3 py-2">
+		<div role="group" aria-label="Show in session structure" className="flex shrink-0 flex-wrap items-center gap-1 border-t border-border px-3 py-2 max-md:max-h-[40%] max-md:overflow-y-auto">
 			{options.map(([key, label]) => <button key={key} type="button" data-overview-control="" aria-pressed={filters[key]}
-				className={cn("cursor-pointer rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring", filters[key] && "bg-accent text-foreground")}
+				className={cn("cursor-pointer rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:min-h-10", filters[key] && "bg-accent text-foreground")}
 				onClick={() => onFilters({ ...filters, [key]: !filters[key] })}>{label}</button>)}
 		</div>
 	</nav>;

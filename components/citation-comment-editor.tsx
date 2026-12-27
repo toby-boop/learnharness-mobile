@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CITATION_MAX_COMMENT_LENGTH } from "@/src/core";
+import { useIsMobile } from "@/lib/use-is-mobile";
+import { plainEnterIsNewline } from "./enter-submits";
 import { Button } from "./ui/button";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
@@ -31,7 +33,7 @@ export function commentDismissalOutcome({ reason, draft, saved }: {
 export function commentKeyAction(event: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; isComposing: boolean }): "save" | "save-send" | "cancel" | null {
 	if (event.isComposing) return null;
 	if (event.key === "Escape") return "cancel";
-	if (event.key !== "Enter" || event.shiftKey) return null;
+	if (event.key !== "Enter" || event.shiftKey || plainEnterIsNewline(event)) return null;
 	return event.metaKey || event.ctrlKey ? "save-send" : "save";
 }
 
@@ -43,6 +45,7 @@ export function CitationCommentEditor({ initial, onDraftChange, onSave, onCancel
 	onCancel: () => void;
 }) {
 	const controller = useOptionalInteractionLayers();
+	const mobile = useIsMobile();
 	const [draft, setDraft] = useState(initial ?? "");
 	const areaRef = useRef<HTMLTextAreaElement>(null);
 	const tooLong = draft.length > CITATION_MAX_COMMENT_LENGTH;
@@ -54,7 +57,9 @@ export function CitationCommentEditor({ initial, onDraftChange, onSave, onCancel
 				value={draft}
 				rows={2}
 				aria-label="Comment on selected text"
-				aria-description="Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line."
+				aria-description={mobile
+					? "Return for a new line. Tap Save to save the citation comment. Command/Ctrl+Enter saves and sends."
+					: "Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line."}
 				placeholder="Add an optional comment..."
 				className="field-sizing-content max-h-40 min-h-16 w-full resize-none rounded-md border bg-background px-2 py-1.5 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
 				onChange={(event) => { setDraft(event.target.value); onDraftChange(event.target.value); }}
@@ -72,8 +77,8 @@ export function CitationCommentEditor({ initial, onDraftChange, onSave, onCancel
 				<p role="status" className="text-xs text-destructive">Comments can contain up to 8,000 characters.</p>
 			) : null}
 			<div className="flex justify-end gap-2">
-				<Button type="button" size="xs" variant="outline" onPointerDown={(event) => event.preventDefault()} onClick={onCancel}>Cancel</Button>
-				<Button type="button" size="xs" disabled={tooLong} onPointerDown={(event) => event.preventDefault()} onClick={() => onSave(draft, false)}>
+				<Button type="button" size="xs" className="max-md:min-h-10 max-md:px-3" variant="outline" onPointerDown={(event) => event.preventDefault()} onClick={onCancel}>Cancel</Button>
+				<Button type="button" size="xs" className="max-md:min-h-10 max-md:px-3" disabled={tooLong} onPointerDown={(event) => event.preventDefault()} onClick={() => onSave(draft, false)}>
 					{tooLong ? "Shorten comment" : "Save"}
 				</Button>
 			</div>

@@ -14,7 +14,8 @@ import React from "react";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SessionRow, timeAgo } from "../components/sidebar.tsx";
+import { AppShell, SessionRow, SidebarProvider, SidebarToggle, timeAgo } from "../components/sidebar.tsx";
+import { mountPluginChrome } from "./helpers/plugin-chrome.tsx";
 import type { ChatListItem } from "../src/core/index.ts";
 import type { CatalogSessionKind } from "../components/session-kind-catalog.ts";
 
@@ -38,6 +39,41 @@ function item(overrides: Partial<ChatListItem>): ChatListItem {
 function render(chat: ChatListItem, active = false) {
 	return renderToStaticMarkup(<SessionRow chat={chat} active={active} onOpen={() => {}} />);
 }
+
+it("mobile draft selections close the drawer even when only the query changes", async () => {
+	const f = await mountPluginChrome({ activate() {} }, <SidebarProvider><AppShell><SidebarToggle /></AppShell></SidebarProvider>, {
+		pathname: "/chat/new",
+		fetch: async () => Response.json({ chats: [] }),
+		prepareDom() {
+			const globals = {
+				matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+				localStorage: { getItem() { return null; }, setItem() {} },
+				ResizeObserver: class {
+					observe(el: HTMLElement) { Object.assign(el, { scrollHeight: 200, clientHeight: 200 }); }
+					unobserve() {}
+					disconnect() {}
+				},
+			};
+			const saved = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+			for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
+			return () => {
+				for (const [key, descriptor] of saved) {
+					if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+					else Reflect.deleteProperty(globalThis, key);
+				}
+			};
+		},
+	});
+	try {
+		const sidebar = f.document.querySelector("[data-lh-panel=sidebar]")!;
+		for (const target of ["new-session-practice", "new-session"]) {
+			await f.click(f.document.querySelector<HTMLElement>('[aria-label="Open sidebar"]')!);
+			assert.equal(sidebar.getAttribute("aria-hidden"), "false");
+			await f.click(f.document.querySelector<HTMLElement>(`[data-testid="${target}"]`)!);
+			assert.equal(sidebar.getAttribute("aria-hidden"), "true");
+		}
+	} finally { await f.close(); }
+});
 
 describe("SessionRow", () => {
 	it("no phase strips, no phase colors — the retired decoration", () => {

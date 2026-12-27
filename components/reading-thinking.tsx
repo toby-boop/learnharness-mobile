@@ -2,6 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
+import { plainEnterIsNewline } from "./enter-submits";
 import { composingQuestionKey, pluginQuestionKeySuppressed } from "./plugin-question-keys";
 import { PathInput } from "@/components/path-input";
 import { useOptionalInteractionLayers } from "./interaction-layers";
@@ -95,11 +96,11 @@ export function ReadingThinkingField({
 						return;
 					}
 					// ENTER OPENS THE WAITING CHECK (owner, keyboard round
-					// 2026-10-06): while the check sits closed, plain Enter
+					// 2026-10-06): while the check sits closed, desktop Enter
 					// (and the universal ⌘/Ctrl+Enter) opens it — the dictation
 					// flush lands HERE first via the caller's finishDictation,
 					// so spoken thoughts ride along. Shift+Enter stays a newline.
-					if (e.key === "Enter" && onOpen !== undefined && (!e.shiftKey || e.metaKey || e.ctrlKey)) {
+					if (e.key === "Enter" && onOpen !== undefined && !plainEnterIsNewline(e) && (!e.shiftKey || e.metaKey || e.ctrlKey)) {
 						e.preventDefault();
 						e.stopPropagation();
 						onOpen();

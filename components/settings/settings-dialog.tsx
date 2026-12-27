@@ -117,7 +117,7 @@ export function SettingsDialogProvider({
 	const layerId = useId();
 	const writeOrder = useRef(newWriteOrder());
 	const [show, setShow] = useState(false);
-	const [landOn, setLandOn] = useState<SectionId>("keys");
+	const [landOn, setLandOn] = useState<SectionId>();
 	const [landOnRow, setLandOnRow] = useState<string | null>(null);
 	const [navigationRequest, setNavigationRequest] = useState(0);
 	const open = useCallback((section?: string, row?: string) => {
@@ -126,7 +126,7 @@ export function SettingsDialogProvider({
 		if (interactions.getLayer(layerId) && interactions.popTo(layerId) !== "closed") return;
 		interactions.invalidateOpening();
 		setNavigationRequest(request => request + 1);
-		setLandOn(section ? section as SectionId : "keys");
+		setLandOn(section ? section as SectionId : undefined);
 		setLandOnRow(row ?? null);
 		setShow(true);
 	}, [interactions, layerId]);
@@ -162,7 +162,7 @@ function SettingsDialog({
 	layerId,
 }: {
 	onClose: () => CloseOutcome;
-	initialSection: SectionId;
+	initialSection?: SectionId;
 	navigationRequest: number;
 	layerId: string;
 	/** The keys-section row to unfold (see DialogContext above). */
@@ -184,7 +184,7 @@ function SettingsDialog({
  *  (portals render nothing under renderToStaticMarkup). */
 export function SettingsDialogBody({
 	onClose,
-	initialSection = "keys",
+	initialSection,
 	initialRow = null,
 	navigationRequest = 0,
 	renderFrame,
@@ -241,12 +241,12 @@ export function SettingsDialogBody({
 			window.removeEventListener(MENU_CLOSE_EVENT, onClose);
 		};
 	}, []);
-	const [active, setActive] = useState<SectionId>(initialSection);
-	// Phone layout (mobile fork): one pane at a time — the section list,
-	// then the chosen section with a back button. A deep link to a row
-	// lands straight on its section.
+	const [active, setActive] = useState<SectionId>(initialSection ?? "keys");
+	// Only an unqualified open starts at the section list on phones.
+	// Explicit destinations include plugin settings and provider rows.
 	const mobile = useIsMobile();
-	const [mobilePane, setMobilePane] = useState<"nav" | "content">(initialRow ? "content" : "nav");
+	const initialPane = initialSection || initialRow ? "content" : "nav";
+	const [mobilePane, setMobilePane] = useState<"nav" | "content">(initialPane);
 	const showNav = !mobile || mobilePane === "nav";
 	const showContent = !mobile || mobilePane === "content";
 	// A deep-link fired while the dialog is ALREADY open (first exercised by
@@ -255,8 +255,9 @@ export function SettingsDialogBody({
 	// initialSection under our feet — follow it, or the link silently does
 	// nothing.
 	useEffect(() => {
-		setActive(initialSection);
-	}, [initialSection, navigationRequest]);
+		setActive(initialSection ?? "keys");
+		setMobilePane(initialPane);
+	}, [initialSection, initialPane, navigationRequest]);
 
 	const enabledPlugins = snapshot.plugins.filter(plugin => plugin.info.enabled && (plugin.info.origin === "core" || snapshot.communityEnabled));
 	const activePluginId = active.startsWith("plugin:") ? active.slice("plugin:".length) : null;
@@ -427,7 +428,7 @@ export function SettingsDialogBody({
 						aria-label="Back to settings sections"
 						data-testid="settings-mobile-back"
 						onClick={() => setMobilePane("nav")}
-						className="flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+						className="flex size-10 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
 					>
 						<ChevronLeftIcon className="size-4" />
 					</button>
@@ -445,7 +446,7 @@ export function SettingsDialogBody({
 					type="button"
 					aria-label="Close settings"
 					data-testid="settings-close"
-					className="ml-auto size-7 rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					className="ml-auto size-7 rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-md:size-10 max-md:shrink-0"
 					onClick={onClose}
 				>
 					<svg

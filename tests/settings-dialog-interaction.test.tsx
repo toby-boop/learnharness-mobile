@@ -17,9 +17,10 @@ const byTest = (id: string) => {
 	return element;
 };
 
-function fixture() {
+function fixture(mobile = false) {
 	const dom = parseHTML("<html><head></head><body><div id='root'></div></body></html>");
-	const globals = { React, window: dom.window, document: dom.document, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
+	const globals = { React, window: dom.window, document: dom.document, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true,
+		matchMedia: () => ({ matches: mobile, addEventListener() {}, removeEventListener() {} }) };
 	const saved = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 	Object.assign(globalThis, globals);
 	const restoreModal = installModalDom(dom);
@@ -69,6 +70,7 @@ function fixture() {
 			await act(async () => root!.render(<InteractionLayersProvider><SettingsDialogProvider><Harness /></SettingsDialogProvider></InteractionLayersProvider>));
 		},
 		async open(section = "appearance", row?: string) { await act(async () => settings.open(section, row)); },
+		async openList() { await act(async () => settings.open()); },
 		async child(id: string) { await act(async () => setChildren(previous => [...previous, id])); },
 		async disposeChildren() { await act(async () => setChildren([])); },
 		async escape() {
@@ -84,6 +86,29 @@ afterEach(async () => {
 	await act(async () => root?.unmount()); root = undefined;
 	await new Promise(resolve => setTimeout(resolve, 5));
 	restore?.(); restore = undefined; globalThis.fetch = originalFetch;
+});
+
+it("mobile Settings distinguishes the section list from repeated deep links", async () => {
+	const f = fixture(true); await f.mount(); await f.openList();
+	const nav = byTest("settings-nav"), content = byTest("settings-content");
+	assert.equal(nav.classList.contains("hidden"), false);
+	assert.equal(content.classList.contains("hidden"), true);
+	await f.open("appearance");
+	assert.equal(nav.classList.contains("hidden"), true);
+	assert.equal(content.classList.contains("hidden"), false);
+	assert.ok(byTest("section-appearance"));
+	const reads = f.settingsReads();
+	await act(async () => byTest("settings-mobile-back").click());
+	assert.equal(nav.classList.contains("hidden"), false);
+	await f.open("appearance");
+	assert.equal(content.classList.contains("hidden"), false);
+	assert.equal(f.settingsReads(), reads, "returning to the section reuses the loaded settings");
+	await f.open("keys");
+	assert.ok(byTest("section-keys"));
+	assert.equal(content.classList.contains("hidden"), false);
+	await f.openList();
+	assert.equal(content.classList.contains("hidden"), true);
+	assert.ok(content === byTest("settings-content"));
 });
 
 it("Settings remains painted, mounted and stateful beneath a child; one Escape restores only Settings", async () => {

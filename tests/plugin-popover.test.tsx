@@ -51,6 +51,12 @@ it("freeform placement flips, pinches to real vertical room and keeps horizontal
 	assert.deepEqual(cramped, { side: "up", maxHeight: 9, style: { left: 52, maxWidth: 84, bottom: 25 } });
 });
 
+it("positions a phone menu above the keyboard in fixed layout coordinates", () => {
+	const anchor = { top: 328, bottom: 368, left: 12, right: 52 };
+	const menu = computePopupPlacement(anchor, { width: 320, height: 380, layoutHeight: 720 }, 420, "down", "right", { width: 352 });
+	assert.deepEqual(menu, { side: "up", maxHeight: 228, style: { left: 8, maxWidth: 304, bottom: 396 } });
+});
+
 it("exact-anchor synchronous toggle is separate from openMenu and accepts only atomic valid updates", () => fixture(async f => {
 	let latest = 0, earlier = 0, menuClosed = 0, pending = false;
 	await act(async () => {

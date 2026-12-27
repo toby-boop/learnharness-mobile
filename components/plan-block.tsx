@@ -872,7 +872,7 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode, dock, onD
 						<PlanLayoutProbe probe={plan.probe} />
 						<div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-wrap items-end justify-between gap-2">
 							<span className="min-w-0 text-xs text-muted-foreground/60">Drag to pan · scroll to zoom</span>
-							<div className="ml-auto flex max-w-full flex-wrap justify-end gap-1">
+							<div className="ml-auto flex max-w-full flex-wrap justify-end gap-1 max-md:[&_button]:size-10">
 								<Hint label="Zoom out" side="bottom">
 									<button
 										type="button"

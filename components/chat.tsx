@@ -120,6 +120,7 @@ import { ThinkingCard, ProblemCard, type PracticeThinkingData } from "@/componen
 import { GraphContextCard, type GraphContextData } from "@/components/graph-context-card";
 import { TopBar } from "@/components/top-bar";
 import { MobileActionsMenu } from "@/components/mobile-actions-menu";
+import { isMobileViewport } from "@/lib/use-is-mobile";
 import { PluginSessionTopBarActions } from "@/components/plugin-chrome";
 import { usePluginShortcutPage } from "@/components/plugin-shortcuts";
 import { createPluginSessionActionContext, type PluginPageActionContext, type PluginSessionViewInput } from "@/src/core";
@@ -1511,7 +1512,7 @@ export function Chat({
 	}, []);
 
 	const hasPlan = useMemo(() => shape !== "free" && planExists(messages), [messages, shape]);
-	const { isOpen: planOpen, isRestored: planRestored, open: openPlan, close: closePlan, docked: planDocked, onDockChange: onPlanDockChange } =
+	const { isOpen: planOpen, isShown: planShown, isRestored: planRestored, open: openPlan, close: closePlan, docked: planDocked, onDockChange: onPlanDockChange } =
 		useSessionPlanOpening(surfaceTarget, hasPlan, !busy && reconciliation === "ready");
 	// The coverage ring's refresh chain (extraction-UX redesign): bumped at
 	// turn settle — the moment this session's uncovered mass changes.
@@ -1552,6 +1553,7 @@ export function Chat({
 	};
 	const followPlanNode = (href: string, docked: boolean) => {
 		if (!docked) closePlan();
+		else if (isMobileViewport()) findSurfaceBoundary(surfaceTarget)?.rightPanel?.hide();
 		if (window.location.hash === href) window.dispatchEvent(new HashChangeEvent("hashchange"));
 		else window.location.hash = href;
 	};
@@ -1970,8 +1972,12 @@ export function Chat({
 		const transcript = context?.scrollRef.current;
 		if (!context || !transcript) return;
 		const target = resolveOverviewTarget(transcript, destination);
-		if (target) jumpToSessionTarget(target, transcript, context);
-	}, []);
+		if (!target) return;
+		// The phone panel covers the destination. Hide it without closing the
+		// tab, so the outline keeps its filters and scroll position.
+		if (isMobileViewport()) findSurfaceBoundary(surfaceTarget)?.rightPanel?.hide();
+		jumpToSessionTarget(target, transcript, context);
+	}, [surfaceTarget]);
 	const transcriptPluginActions = useMemo((): TranscriptPluginActionScope | undefined => {
 		if (!pluginManager || !surfaceTarget) return;
 		const actions = pluginSnapshot.plugins.flatMap(plugin => plugin.phase === "active" && plugin.info.enabled
@@ -2300,7 +2306,7 @@ export function Chat({
 								value={titleDraft}
 								onChange={(e) => setTitleDraft(e.target.value)}
 								onKeyDown={(e) => {
-									if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
+									if (composingQuestionKey(e) || !isInteractionScopeEligible(e.currentTarget, controller)) return;
 									if (e.key === "Enter") void commitRename(titleDraft);
 									// stopPropagation claims the Esc (keyboard wave A):
 									// closing rename must not also abort a turn.
@@ -2315,12 +2321,12 @@ export function Chat({
 								data-plugin-chrome-title
 								aria-label="Session title"
 								title="Rename this session"
-								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-3xl tracking-tight caret-current outline-none [field-sizing:content] max-md:text-xl"
+								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-3xl tracking-tight caret-current outline-none [field-sizing:content] max-md:h-10 max-md:min-w-0 max-md:max-w-none max-md:flex-1 max-md:text-xl max-md:focus:ring-1 max-md:focus:ring-inset max-md:focus:ring-ring"
 							/>
 							{/* flex-1 spacer during rename too, so the chips stay at
 							    the right edge; clicks here commit via the header
 							    mousedown handler. */}
-							<div className="min-w-4 flex-1" aria-hidden="true" />
+							<div className="min-w-4 flex-1 max-md:hidden" aria-hidden="true" />
 						</>
 					) : (
 					<>
@@ -2337,37 +2343,38 @@ export function Chat({
 								setRenaming(true);
 							}}
 							data-plugin-chrome-title
-							className="lh-no-drag -mx-1.5 min-w-4 shrink cursor-text truncate rounded-md px-1.5 text-left font-title text-3xl tracking-tight transition-colors hover:bg-accent max-md:text-xl"
+							className="lh-no-drag -mx-1.5 min-w-4 shrink cursor-text truncate rounded-md px-1.5 text-left font-title text-3xl tracking-tight transition-colors hover:bg-accent max-md:mx-0 max-md:h-10 max-md:flex-1 max-md:text-xl"
 						>
 							{titleText}
 							</button>
 						</Hint>
 							{/* flex-1 spacer: keeps the chips at the right edge AND stays a
 							    drag surface (no carve-out) — the freed bar is grippable. */}
-							<div className="min-w-4 flex-1" aria-hidden="true" />
+							<div className="min-w-4 flex-1 max-md:hidden" aria-hidden="true" />
 					</>
 					)}
 					{/* The plan chip gives access to the full-DAG popup at every width;
 					    the marginalia is the wide-screen glance view. */}
 					{planTree && (
-						<Hint label={planOpen ? "Close the plan" : "Open the full plan"} side="bottom">
+						<Hint label={planShown ? "Close the plan" : "Open the full plan"} side="bottom">
 							<button
 								type="button"
 								data-testid="plan-chip"
-								aria-expanded={planOpen}
+								aria-label="Plan"
+								aria-expanded={planShown}
 								onClick={(e) => {
 									blurAfterPointerClick(e);
-									if (planOpen) closePlan(); else openPlan();
+									if (planShown) closePlan(); else openPlan();
 								}}
 								className={cn(
-									"lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors",
-									planOpen
+									"lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors max-md:size-10 max-md:justify-center max-md:rounded-md max-md:border-transparent",
+									planShown
 										? "border-border bg-accent text-foreground"
 										: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground",
 								)}
 							>
-								<WaypointsIcon className="size-3.5 text-primary" aria-hidden />
-								Plan
+								<WaypointsIcon className="size-3.5 text-primary max-md:size-5" aria-hidden />
+								<span className="max-md:hidden">Plan</span>
 							</button>
 						</Hint>
 					)}
@@ -2375,10 +2382,10 @@ export function Chat({
 						<Hint label="Open session structure" side="bottom">
 							<button ref={structureButtonRef} type="button" data-testid="session-structure-chip" aria-label="Session structure" aria-expanded={structurePanel.shown}
 								disabled={!surfaceTarget} onClick={event => structurePanel.open(event.currentTarget)}
-								className={cn("lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors disabled:cursor-default",
+								className={cn("lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors disabled:cursor-default max-md:size-10 max-md:justify-center max-md:rounded-md max-md:border-transparent",
 									structurePanel.shown ? "border-border bg-accent text-foreground" : "border-border/80 text-muted-foreground hover:border-border hover:text-foreground")}>
-								<ListTreeIcon className="size-3.5 text-primary" aria-hidden />
-								Structure
+								<ListTreeIcon className="size-3.5 text-primary max-md:size-5" aria-hidden />
+								<span className="max-md:hidden">Structure</span>
 							</button>
 						</Hint>
 					)}
@@ -2594,7 +2601,7 @@ export function Chat({
 						onSend={() => {
 							const input = citationEdit.input?.isConnected ? citationEdit.input : citeInput();
 							if (input === composerInputRef.current) onSend();
-							else if (input) requestAnimationFrame(() => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+							else if (input) requestAnimationFrame(() => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: isMobileViewport(), bubbles: true, cancelable: true })));
 						}}
 					/>
 				)}
@@ -3336,9 +3343,9 @@ export function DockOverlay({
 	});
 
 	return (
-		<div className="lh-safe-bottom lh-chat-dock-overlay pointer-events-none absolute bottom-0" style={{ "--lh-dock-scrollbar-inset": `${sbInset}px` } as CSSProperties}>
+		<div className="lh-chat-dock-overlay pointer-events-none absolute bottom-0" style={{ "--lh-dock-scrollbar-inset": `${sbInset}px` } as CSSProperties}>
 			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
-			<div ref={blockRef} className="relative bg-background pb-5">
+			<div ref={blockRef} className="relative bg-background pb-5 max-md:pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
 				<div ref={dockRef} data-dock-width={adaptedW ?? undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>

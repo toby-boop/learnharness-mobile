@@ -135,7 +135,7 @@ export function MinimalHome({
 	return (
 		<div className="relative h-full">
 			{/* The quiet summary — centered, biased up off the composer. */}
-			<div className="pointer-events-none flex h-full items-center justify-center pb-40">
+			<div className="lh-home-prompt pointer-events-none flex h-full items-center justify-center pb-40">
 				<KnowledgeSummary
 					propositions={snapshot?.propositions.length ?? 0}
 					chains={snapshot?.chains.length ?? 0}
@@ -156,7 +156,7 @@ export function MinimalHome({
 			    entry law). */}
 			<div data-graph-right-chrome="" className="lh-no-drag lh-wco-floating absolute top-2 z-10 flex flex-col items-end gap-2">
 				<div className="flex min-w-0 items-start gap-2">
-					<div className="graph-chrome-fade-in shrink-0 rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
+					<div className="lh-graph-action graph-chrome-fade-in shrink-0 rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
 						<Hint label="Every reasoning chain" side="bottom">
 							<button
 								type="button"
@@ -164,8 +164,8 @@ export function MinimalHome({
 								data-testid="open-chain-table"
 								className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
 							>
-								<ListTreeIcon className="size-3" />
-								Chains
+								<ListTreeIcon className="size-3 max-md:size-4" aria-hidden />
+								<span>Chains</span>
 							</button>
 						</Hint>
 					</div>
