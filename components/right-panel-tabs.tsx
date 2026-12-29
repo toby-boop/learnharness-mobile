@@ -77,18 +77,18 @@ export function RightPanelTabs({ state, entries, active }: { state: RightPanelSt
 		{/* Off-flow text probes include the optional X allowance; hover does
 		    not alter any measurement or a tab's allocated outer width. */}
 		<div ref={probes} aria-hidden="true" className="pointer-events-none invisible fixed left-0 top-0 flex w-max">
-			{entries.map(entry => <span key={entry.id} className="whitespace-nowrap px-2 pr-8 text-xs">{entry.title}</span>)}
+			{entries.map(entry => <span key={entry.id} className="whitespace-nowrap px-2 pr-8 max-md:pr-11 text-xs">{entry.title}</span>)}
 		</div>
 		<div role="tablist" aria-label="Right panel tabs" className="flex min-w-0 flex-1 items-center gap-1 overflow-clip">
 			{entries.map((entry, index) => {
 				const selected = active === entry.id, reserve = selected || fit.reserveInactive;
 				return <div key={entry.id} role="presentation" hidden={!fit.visible.has(entry.id)} data-right-panel-tab-slot={entry.id}
-					className={`group relative h-9 min-w-0 max-w-48 shrink overflow-hidden rounded-md transition-colors ${selected ? "bg-accent/70 text-foreground hover:bg-accent" : "text-muted-foreground hover:bg-accent hover:text-foreground focus-within:bg-accent focus-within:text-foreground"}`}
+					className={`group relative h-9 max-md:h-10 min-w-0 max-w-48 shrink overflow-hidden rounded-md transition-colors ${selected ? "bg-accent/70 text-foreground hover:bg-accent" : "text-muted-foreground hover:bg-accent hover:text-foreground focus-within:bg-accent focus-within:text-foreground"}`}
 					style={{ minWidth: fit.minWidth }}>
-					<span aria-hidden="true" className={`invisible block whitespace-nowrap px-2 text-xs ${reserve ? "pr-8" : ""}`}>{entry.title}</span>
+					<span aria-hidden="true" className={`invisible block whitespace-nowrap px-2 text-xs ${reserve ? "pr-8 max-md:pr-11" : ""}`}>{entry.title}</span>
 					<button id={`${state.region.id}-tab-${entry.id}`} role="tab" aria-selected={selected} aria-controls={entry.root.id}
 						aria-keyshortcuts={entry.focusContent ? "ArrowDown" : undefined} data-right-panel-tab={entry.id} tabIndex={selected ? 0 : -1} type="button" title={entry.title}
-						className={`absolute inset-0 flex min-w-0 items-center rounded-md px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 ${reserve ? "pr-8" : "group-hover:pr-8 group-focus-within:pr-8"}`}
+						className={`absolute inset-0 flex min-w-0 items-center rounded-md px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 ${reserve ? "pr-8 max-md:pr-11" : "group-hover:pr-8 group-focus-within:pr-8"}`}
 						onClick={() => state.select(entry.id)} onKeyDown={event => {
 							if (selected && event.key === "ArrowDown" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && entry.focusContent?.()) {
 								event.preventDefault(); event.stopPropagation();
@@ -102,7 +102,7 @@ export function RightPanelTabs({ state, entries, active }: { state: RightPanelSt
 							event.preventDefault(); event.stopPropagation(); state.select(entries[next]!.id, true);
 						}}><span className="min-w-0 truncate">{entry.title}</span></button>
 					<button type="button" aria-label={labelForClose(entry)} title="Close" data-right-panel-tab-close={entry.id}
-						className={`absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-current transition-[opacity,background-color] hover:bg-muted-foreground/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${selected ? "" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"}`}
+						className={`absolute right-1 top-1/2 flex size-6 max-md:size-10 max-md:right-0 -translate-y-1/2 items-center justify-center rounded-md text-current transition-[opacity,background-color] hover:bg-muted-foreground/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${selected ? "" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"}`}
 						onClick={entry.close}><X className="size-3.5" aria-hidden="true" /></button>
 				</div>;
 			})}

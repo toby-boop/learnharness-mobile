@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { usePathname } from "next/navigation";
 import { useChatSession } from "@/components/session";
 import { usePlugins } from "./plugins";
@@ -84,7 +84,7 @@ import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { useSessionPlanOpening } from "./session-plan-opening";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowRightIcon, ListTreeIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
+import { ArrowRightIcon, ListTreeIcon, MessageCircleQuestionIcon, ReplyIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
 import { PluginQuestionDockContent } from "./plugin-question-dock";
@@ -120,7 +120,8 @@ import { ThinkingCard, ProblemCard, type PracticeThinkingData } from "@/componen
 import { GraphContextCard, type GraphContextData } from "@/components/graph-context-card";
 import { TopBar } from "@/components/top-bar";
 import { MobileActionsMenu } from "@/components/mobile-actions-menu";
-import { isMobileViewport } from "@/lib/use-is-mobile";
+import { isMobileViewport, useIsMobile } from "@/lib/use-is-mobile";
+import { useMobileBackDismiss } from "./mobile-back-navigation";
 import { PluginSessionTopBarActions } from "@/components/plugin-chrome";
 import { usePluginShortcutPage } from "@/components/plugin-shortcuts";
 import { createPluginSessionActionContext, type PluginPageActionContext, type PluginSessionViewInput } from "@/src/core";
@@ -469,6 +470,11 @@ export function Chat({
 	// must not churn), and the sidebar patch is instant via the window event —
 	// its 2.5s poll is only a backstop.
 	const [titleText, setTitleText] = useState(title);
+	const mobile = useIsMobile();
+	const [reading, setReading] = useState(false);
+	const readingMode = mobile && reading;
+	useEffect(() => { if (!mobile) setReading(false); }, [mobile]);
+	useMobileBackDismiss(readingMode, () => setReading(false));
 	const [renaming, setRenaming] = useState(false);
 	const [titleDraft, setTitleDraft] = useState("");
 	const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -2272,7 +2278,7 @@ export function Chat({
 		    dock overlays the column bottom (outside the scroller); a spacer in
 		    the transcript reserves its height. data-session-surface scopes the
 		    session's reading rules (keep inline code/math whole when they fit, globals.css). */}
-		<div ref={pageFrameRef} data-page-frame="" data-session-surface="" className="flex h-dvh min-w-0">
+		<div ref={pageFrameRef} data-page-frame="" data-session-surface="" data-reading-mode={readingMode ? "" : undefined} className="flex h-dvh min-w-0">
 			<div data-lh-panel="main" className="relative flex min-w-0 flex-1 flex-col">
 				{/* The top bar is its own block (owner, top-fade round 4): in flow
 				    above the scroller on the plain page background — no gradient. Its
@@ -2394,10 +2400,13 @@ export function Chat({
 					    with uncovered vs the chunk threshold, pulses while a run is in
 					    flight, vanishes when the graph is off. Click → the exact
 					    numbers. A session without a record has no coverage ring. */}
-					{hasRecord && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
-					<SessionKindTag kind={kind} initialAppearance={initialKindAppearance} />
+					{!mobile && hasRecord && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
+					{!mobile && <SessionKindTag kind={kind} initialAppearance={initialKindAppearance} />}
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
-					<MobileActionsMenu onRename={() => { setTitleDraft(titleText); setRenaming(true); }} />
+					{mobile && <MobileActionsMenu onRename={() => { setTitleDraft(titleText); setRenaming(true); }} onRead={() => setReading(true)}>
+						{hasRecord && <CoverageRing chatId={chatId} refreshKey={coverageTick} inline />}
+						<SessionKindTag kind={kind} initialAppearance={initialKindAppearance} />
+					</MobileActionsMenu>}
 				</TopBar>
 
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
@@ -2415,8 +2424,19 @@ export function Chat({
 						    the overlay — the flow-space replacement for the old
 						    sticky dock. Zero only pre-measurement (the first layout
 						    effect reports before paint). */}
-						<div aria-hidden data-testid="dock-spacer" style={{ height: dockReserve }} />
+						<div aria-hidden data-testid="dock-spacer" style={{ height: readingMode ? "calc(4rem + env(safe-area-inset-bottom))" : dockReserve }} />
 				</ConversationContent>
+				{readingMode && <button type="button" data-testid="reading-reply"
+					className="absolute right-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-10 flex min-h-11 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-md"
+					onClick={() => {
+						// Focus in the tap itself so mobile keyboards honor it. The dock
+						// stays mounted through reading mode, including its local drafts.
+						flushSync(() => setReading(false));
+						const input = cycleChatFields().find(field => field.getClientRects().length && !field.closest("[inert]"));
+						(input ?? sideDockAnchor()?.querySelector<HTMLElement>("button:not(:disabled)"))?.focus({ preventScroll: true });
+					}}>
+					<ReplyIcon aria-hidden="true" className="size-4" /> Reply
+				</button>}
 				{/* The dock: an overlay sibling of the scroller (the
 				    use-stick-to-bottom pattern). The scroll-down button lives
 				    INSIDE the overlay now (owner refinement round, 2026-09-24):

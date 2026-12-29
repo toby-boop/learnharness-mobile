@@ -3,7 +3,7 @@ import React, { act } from "react";
 import assert from "node:assert/strict";
 import { after, it } from "node:test";
 import { parseHTML } from "linkedom";
-import type { SourceDirectory } from "../src/core/index.ts";
+import type { GraphNode, SourceDirectory } from "../src/core/index.ts";
 const dom = parseHTML("<html><head></head><body></body></html>");
 // Enable React's input-event path before loading react-dom, and make focus observable.
 Object.defineProperty(dom.document, "oninput", { configurable: true, value: null });
@@ -25,12 +25,84 @@ const { InteractionLayersProvider } = await import("../components/interaction-la
 const originalFetch = globalThis.fetch;
 after(() => { globalThis.fetch = originalFetch; });
 
-function overlayDocument(onClose: () => void) {
+function overlayDocument(onClose: () => void, nodes: GraphNode[] = []) {
 	// eslint-disable-next-line @next/next/no-head-element -- document-root React fixture, not a Next page
 	return <html><head /><body><InteractionLayersProvider><ServerEventsProvider connect={() => ({ close() {}, onOpen() {}, onEvent() {} })}>
-		<ChainTableOverlay open nodes={[]} chains={[]} sessions={{}} fileSources={{}} onClose={onClose} />
+		<ChainTableOverlay open nodes={nodes} chains={[]} sessions={{}} fileSources={{}} onClose={onClose} />
 	</ServerEventsProvider></InteractionLayersProvider></body></html>;
 }
+
+it("phone labels expand the tree independently of selection, rename and move actions", async () => {
+	const directory: SourceDirectory = {
+		organization: { version: 1, folders: [
+			{ id: "outer", name: "Outer", parentId: null, createdAt: "2026-12-02" },
+			{ id: "inner", name: "Inner", parentId: "outer", createdAt: "2026-12-02" },
+		], placements: { a: { folderId: "outer" } } },
+		sources: [{ id: "a", kind: "notes", label: "Book A", createdAt: "2026-12-02" }],
+	};
+	const writes: unknown[] = [];
+	globalThis.fetch = async (_url, init) => {
+		if (init?.method === "POST") writes.push(JSON.parse(String(init.body)));
+		return Response.json(directory);
+	};
+	const media = Object.getOwnPropertyDescriptor(window, "matchMedia");
+	Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) });
+	const customEvent = globalThis.CustomEvent;
+	globalThis.CustomEvent = dom.window.CustomEvent;
+	const root = createRoot(document);
+	const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+	const tap = async (node: HTMLElement) => { assert.ok(node); await act(async () => { node.click(); }); };
+	const action = (text: string) => [...byTest("chain-row-menu").querySelectorAll("button")].find(button => button.textContent === text)!;
+	try {
+		await act(async () => { root.render(overlayDocument(() => assert.fail("Keep Chains open"), [
+			{ id: "n", name: "Definition", statement: "Statement", aliases: [], provenance: [{ chatId: "a", messageId: "m" }], createdAt: "2026-12-02" },
+		])); });
+		assert.equal(byTest("folder-row-outer").getAttribute("draggable"), "false");
+		await tap(byTest("chain-actions-outer"));
+		assert.ok(byTest("chain-row-menu").hasAttribute("data-lh-menu-sheet"));
+		await tap(action("Move to folder…"));
+		for (const id of ["root", "outer", "inner"]) assert.ok(byTest(`ctx-move-${id}`).hasAttribute("disabled"));
+		await tap(byTest("ctx-move-back"));
+		await tap(byTest("chain-row-menu").querySelector<HTMLElement>("[data-lh-sheet-close]")!);
+		assert.equal(byTest("folder-toggle-outer").getAttribute("aria-expanded"), "false");
+		await tap(byTest("folder-toggle-outer"));
+		assert.match(byTest("cluster-toggle-a").textContent ?? "", /Book A/);
+		assert.equal(byTest("cluster-checkbox-a").parentElement?.tagName, "LABEL");
+		await tap(byTest("cluster-checkbox-a"));
+		assert.equal(byTest("cluster-toggle-a").getAttribute("aria-expanded"), "false");
+		await tap(byTest("cluster-toggle-a"));
+		await tap(byTest("prop-chip-n"));
+		assert.match(byTest("prop-row-n").textContent ?? "", /Statement/);
+		assert.deepEqual(writes, []);
+		await tap(byTest("chain-actions-a"));
+		await tap(action("Rename"));
+		const input = byTest("source-name-input") as HTMLInputElement;
+		assert.equal(document.activeElement, input);
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!.call(input, "Sách");
+			input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+		});
+		const enter = async (isComposing: boolean) => { await act(async () => {
+			input.dispatchEvent(Object.assign(new dom.window.Event("keydown", { bubbles: true }), { key: "Enter", isComposing }));
+		}); };
+		await enter(true);
+		assert.deepEqual(writes, []);
+		await enter(false);
+		assert.deepEqual(writes, [{ action: "rename-source", id: "a", name: "Sách" }]);
+		await tap(byTest("chain-actions-a"));
+		await tap(action("Move to folder…"));
+		assert.ok(byTest("ctx-move-outer").hasAttribute("disabled"));
+		await tap(byTest("ctx-move-inner"));
+		assert.deepEqual(writes[1], { action: "move", kind: "source", id: "a", parentId: "inner" });
+		assert.ok(!byTest("chain-row-menu"));
+		assert.ok(byTest("prop-row-n"), "row actions never toggle the source");
+	} finally {
+		await act(async () => { root.unmount(); });
+		if (media) Object.defineProperty(window, "matchMedia", media);
+		else Reflect.deleteProperty(window, "matchMedia");
+		globalThis.CustomEvent = customEvent;
+	}
+});
 
 it("one Escape cancels inline source/folder editing without closing the overlay (document-root event delegation)", async () => {
 	let closed = 0, writes = 0, windowEscapes = 0;

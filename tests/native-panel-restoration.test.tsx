@@ -410,6 +410,41 @@ const planLayout: PanelLayout = { entries: [{ id: NATIVE_PLAN_IDENTITY }, { id: 
 	recent: [NATIVE_PLAN_IDENTITY, pluginIdentity], active: pluginIdentity, visible: true };
 const planPopup = () => document.querySelector<HTMLElement>('[data-testid="plan-popup"]');
 
+test("reading mode is opt-in and Reply restores the same composer without submitting", async () => {
+	const f = await fixture(undefined, { mobile: true, recordMessages: planMessages });
+	try {
+		const field = mainInput();
+		assert.ok(field);
+		let focused = false;
+		Object.assign(field, { getClientRects: () => [field.getBoundingClientRect()], focus: () => { focused = true; } });
+		const frame = document.querySelector("[data-session-surface]")!;
+		assert.equal(frame.hasAttribute("data-reading-mode"), false);
+		await f.clickSelector('[data-testid="mobile-actions"]');
+		await f.clickSelector('[data-testid="mobile-action-read"]');
+		assert.equal(frame.hasAttribute("data-reading-mode"), true);
+		assert.equal(document.querySelector("[data-lh-menu]"), null);
+		assert.equal(mainInput(), field);
+		await f.clickSelector('[data-testid="reading-reply"]');
+		assert.equal(frame.hasAttribute("data-reading-mode"), false);
+		assert.equal(mainInput(), field);
+		assert.equal(focused, true);
+		f.assertReadOnly();
+	} finally { await f.close(); }
+});
+
+test("the mobile More menu hands focus straight to Find without another tap", async () => {
+	const f = await fixture(undefined, { mobile: true, recordMessages: planMessages });
+	try {
+		await f.clickSelector('[data-testid="mobile-actions"]');
+		await f.clickSelector('[data-testid="mobile-action-find"]');
+		assert.equal(document.querySelector("[data-lh-menu]"), null);
+		assert.ok(document.querySelector('[data-testid="session-find"] input'));
+		await f.clickSelector('[aria-label="Close Find"]');
+		assert.equal(document.querySelector('[data-testid="session-find"]'), null);
+		f.assertReadOnly();
+	} finally { await f.close(); }
+});
+
 test("mobile title editing leaves Enter and Escape to the input method during composition", async () => {
 	const f = await fixture(undefined, { mobile: true });
 	try {

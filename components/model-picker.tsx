@@ -357,6 +357,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				<MenuShell
 					anchorRef={containerRef}
 					testid="model-menu" onClose={() => { setOpen(null); return "closed"; }}
+					mobileSheetTitle="Model"
 					preferredSide="up"
 					fitViewport
 					menuClass="flex w-[22rem] max-w-[calc(100vw-1rem)] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl"
@@ -380,6 +381,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				<MenuShell
 					anchorRef={containerRef}
 					testid="thinking-menu" onClose={() => { setOpen(null); return "closed"; }}
+					mobileSheetTitle="Thinking level"
 					preferredSide="up"
 					fitViewport
 					menuClass="flex w-44 max-w-[calc(100vw-1rem)] flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"

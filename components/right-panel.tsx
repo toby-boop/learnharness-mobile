@@ -8,6 +8,7 @@ import { TopBar } from "./top-bar";
 import { RightPanelTabs } from "./right-panel-tabs";
 import { FloatingPinButton } from "./floating-window";
 import { useInteractionLayers } from "./interaction-layers";
+import { useMobileBackDismiss } from "./mobile-back-navigation";
 import { findCurrentSurfaceBoundary, findSurfaceBoundary } from "./plugin-surface-targets";
 import { rootRem } from "./question-layout";
 import { SIDEBAR_AUTOCLOSE, useSidebar } from "./sidebar";
@@ -61,6 +62,7 @@ export function RightPanelRegion({ regionRef: region, native, nativeThread, nati
 		setState(rightPanelState(region.current, interaction));
 	}, [interaction, region]);
 	const open = snapshot.visible;
+	useMobileBackDismiss(open, () => state?.hide(), true);
 	const active = snapshot.entries.find(entry => entry.id === snapshot.active);
 	useLayoutEffect(() => {
 		const element = region.current;

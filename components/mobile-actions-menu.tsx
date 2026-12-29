@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { MoreVerticalIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { BookOpenIcon, MoreVerticalIcon } from "lucide-react";
 import { MenuShell } from "@/components/menu-shell";
 import { useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
 import { useInteractionLayers } from "@/components/interaction-layers";
@@ -33,7 +34,11 @@ export function mobileActionEvent(action: KeyAction): string {
 	return action === "cycle-thinking" ? "lh:kbd-cycle-thinking" : kbdEventForAction(action);
 }
 
-export function MobileActionsMenu({ onRename }: { onRename?: () => void }) {
+export function MobileActionsMenu({ onRename, onRead, children }: {
+	onRename: () => void;
+	onRead: () => void;
+	children?: ReactNode;
+}) {
 	const [open, setOpen] = useState(false);
 	const anchorRef = useRef<HTMLButtonElement>(null);
 	const interactions = useInteractionLayers();
@@ -52,13 +57,16 @@ export function MobileActionsMenu({ onRename }: { onRename?: () => void }) {
 	}, [open, interactions]);
 
 	const run = (action: KeyAction) => {
-		setOpen(false);
-		if (action === "rename-session" && onRename) {
+		// Release popup ownership before dispatch, within the same tap.
+		// Waiting a frame here can retire the Back entry between the menu
+		// and its replacement, and breaks keyboard focus on mobile Safari.
+		flushSync(() => setOpen(false));
+		anchorRef.current?.focus({ preventScroll: true });
+		if (action === "rename-session") {
 			onRename();
 			return;
 		}
-		// Let the menu close (and give focus back) before the surface reacts.
-		requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(mobileActionEvent(action), { cancelable: true })));
+		window.dispatchEvent(new CustomEvent(mobileActionEvent(action), { cancelable: true }));
 	};
 
 	return (
@@ -78,6 +86,7 @@ export function MobileActionsMenu({ onRename }: { onRename?: () => void }) {
 				<MenuShell
 					anchorRef={anchorRef}
 					testid="mobile-actions-menu"
+					mobileSheetTitle="More actions"
 					preferredSide="down"
 					align="right"
 					onClose={() => {
@@ -86,6 +95,12 @@ export function MobileActionsMenu({ onRename }: { onRename?: () => void }) {
 					}}
 					menuClass="flex w-60 flex-col gap-0.5 rounded-xl border bg-card p-2 text-sm shadow-xl"
 				>
+					<button type="button" data-testid="mobile-action-read"
+						className="flex items-center gap-2 rounded-lg px-2.5 py-2.5 text-left text-foreground hover:bg-accent"
+						onClick={() => { setOpen(false); onRead(); }}>
+						<BookOpenIcon className="size-4" aria-hidden="true" />
+						Reading mode
+					</button>
 					{ITEMS.map((item) => (
 						<button
 							key={item.action}
@@ -97,6 +112,7 @@ export function MobileActionsMenu({ onRename }: { onRename?: () => void }) {
 							{item.label}
 						</button>
 					))}
+					{children}
 					<div className="my-0.5 border-t border-border/60" aria-hidden="true" />
 					<button
 						type="button"

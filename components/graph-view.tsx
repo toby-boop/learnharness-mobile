@@ -43,8 +43,8 @@
  *   - The persisted labelZoom setting keeps sigma's camera-ratio
  *     convention (1 = fit zoom, SMALLER = zoomed in): labels until
  *     zoom 0.5x means labels appear once zoomed in past 2x fit.
- *   - Click a node -> the detail card anchored just below it (flipping
- *     above near the bottom edge); any camera move dismisses it.
+ *   - Click a node -> an anchored detail card on desktop (flipping
+ *     above near the bottom edge), or a bottom sheet on phones.
  *     Clicking the empty stage closes it. Search filtering hides nodes
  *     (and their edges) from rendering, picking, hover, AND labels;
  *     an open card closes if its node is filtered out.
@@ -71,13 +71,17 @@ import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImpo
 import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider, ThinSelect } from "@/components/settings/controls";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
 import { graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
 import { useAppearance } from "@/components/settings/appearance";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
-import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
+import { HostDialog, INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
+import { HostCloseButton } from "@/components/host-close-button";
+import { takeMobileBackEntry } from "@/components/mobile-back-navigation";
+import { isMobileViewport, useIsMobile } from "@/lib/use-is-mobile";
 import { useActivity } from "@/components/activity-dock";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import { MenuShell } from "@/components/menu-shell.tsx";
@@ -823,10 +827,13 @@ export function GraphChromeRow({
 	 *  2026-09-29). */
 	onOpenChains: () => void;
 }) {
+	const mobile = useIsMobile();
 	return (
 		<>
 			{!isEmpty && (
-				<div className="graph-chrome-fade-in w-56 min-w-0 shrink rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
+				// On phones the focused input borrows the action buttons' space.
+				// Keep the same field mounted so the keyboard and IME stay open.
+				<div className="graph-chrome-fade-in w-56 min-w-0 shrink rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur max-md:py-0 max-md:focus-within:w-96 max-md:[&:focus-within~*]:hidden">
 					<Hint
 						// ⌘F focuses node search (surface-scoped registry action).
 						label="Search nodes"
@@ -837,17 +844,24 @@ export function GraphChromeRow({
 						<SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground max-md:left-1.5" />
 						<input
 							ref={searchInputRef}
+							type={mobile ? "search" : undefined}
+							enterKeyHint={mobile ? "done" : undefined}
 							value={query}
 							onChange={(e) => onQuery(e.target.value)}
+							onKeyDown={(event) => {
+								if (!mobile || event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
+								event.preventDefault();
+								event.currentTarget.blur();
+							}}
 							placeholder="Search nodes…"
 							aria-label="Search nodes"
 							spellCheck={false}
-							className="h-7 w-full rounded-lg border bg-background pl-8 text-xs outline-none placeholder:text-muted-foreground focus:border-ring max-md:h-8 max-md:min-w-0 max-md:pl-6"
+							className="h-7 w-full rounded-lg border bg-background pl-8 text-xs outline-none placeholder:text-muted-foreground focus:border-ring max-md:h-10 max-md:min-w-0 max-md:pl-6"
 						/>
 					</div>
 					</Hint>
 					{noMatch && (
-						<div className="px-1.5 pt-1 text-[11px] text-muted-foreground">No matching nodes.</div>
+						<div role="status" className="px-1.5 pt-1 text-[11px] text-muted-foreground">No matching nodes.</div>
 					)}
 				</div>
 			)}
@@ -912,13 +926,13 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 		<>
 			<ToolContentResponse
 				mode="static"
-				className={`${NODE_CARD_TYPE} font-medium [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.375]`}
+				className={`${NODE_CARD_TYPE} font-medium [--lh-prose-size:var(--text-sm)] max-md:[--lh-prose-size:var(--text-lg)] [--lh-prose-leading:1.375]`}
 			>
 				{name}
 			</ToolContentResponse>
 			<ToolContentResponse
 				mode="static"
-				className={`${NODE_CARD_TYPE} mt-1 text-muted-foreground [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.625]`}
+				className={`${NODE_CARD_TYPE} mt-1 text-muted-foreground [--lh-prose-size:var(--text-xs)] max-md:[--lh-prose-size:var(--text-base)] [--lh-prose-leading:1.625]`}
 			>
 				{statement}
 			</ToolContentResponse>
@@ -953,6 +967,105 @@ export function observeNodeCardPosition(card: HTMLDivElement, container: HTMLDiv
 	return () => observer?.disconnect();
 }
 
+export function GraphNodeDetails({ selected, snapshot, containerRef, onClose, onDelete }: {
+	selected: Selection;
+	snapshot: Pick<GraphSnapshot, "fileSources" | "sessions">;
+	containerRef: React.RefObject<HTMLDivElement | null>;
+	onClose: () => void;
+	onDelete: () => void;
+}) {
+	const mobile = useIsMobile();
+	const router = useRouter();
+	const cardRef = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const card = cardRef.current;
+		const container = containerRef.current;
+		if (mobile || !card || !container) return;
+		return observeNodeCardPosition(card, container, selected.anchor);
+	}, [selected, containerRef, mobile]);
+
+	const details = (
+		<>
+			<NodeCardText name={selected.node.name} statement={selected.node.statement} />
+			{selected.sourceIds.length > 0 ? (
+				<div className="mt-3 flex flex-col gap-1">
+					<div className="text-xs text-muted-foreground">Sessions</div>
+					{selected.sourceIds.map((sourceId) => {
+						// Imported files have no navigable session.
+						const file = snapshot.fileSources?.[sourceId];
+						if (file !== undefined) {
+							return (
+								<div key={sourceId} className="flex items-center gap-1.5">
+									<FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
+									<span className="min-w-0 flex-1 px-2 py-1.5 text-sm text-muted-foreground md:truncate">
+										{file}
+									</span>
+								</div>
+							);
+						}
+						const href = propositionSessionHref(selected.node, sourceId);
+						return (
+							<div key={sourceId} className="flex items-center gap-1.5">
+								<Link
+									href={href}
+									scroll={false}
+									onNavigate={mobile ? event => {
+										if (takeMobileBackEntry(href)) {
+											event.preventDefault();
+											router.replace(href, { scroll: false });
+										}
+										onClose();
+									} : undefined}
+									className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-accent max-md:py-3 md:truncate"
+								>
+									{snapshot.sessions[sourceId] ?? sourceId}
+								</Link>
+							</div>
+						);
+					})}
+				</div>
+			) : (
+				<div className="mt-3 text-xs text-muted-foreground">No sessions recorded.</div>
+			)}
+		</>
+	);
+
+	if (!mobile) {
+		return (
+			<div
+				ref={cardRef}
+				// Keep the desktop card hidden until the positioning effect runs.
+				style={{ visibility: "hidden", left: 0, top: 0 }}
+				className="lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
+			>
+				{details}
+			</div>
+		);
+	}
+
+	return (
+		<HostDialog
+			open
+			aria-label="Node details"
+			onClose={() => { onClose(); return "closed"; }}
+			backdropProps={{ className: "fixed inset-0 flex h-dvh items-end justify-center bg-background/60 px-[max(env(safe-area-inset-left),env(safe-area-inset-right))]" }}
+			frame={<div data-testid="graph-node-sheet" className="lh-safe-bottom flex max-h-[85%] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border bg-card shadow-xl" />}
+		>
+			<div className="flex shrink-0 items-center justify-between border-b py-1 pr-2 pl-4">
+				<h2 className="text-sm font-semibold">Node details</h2>
+				<HostCloseButton className="size-11" aria-label="Close node details" onClick={onClose} />
+			</div>
+			<div className="min-h-0 overflow-y-auto overscroll-contain p-4 [overflow-wrap:anywhere]">
+				{details}
+				<button type="button" data-testid="card-node-delete" onClick={onDelete}
+					className="mt-3 min-h-11 rounded-md px-2 py-2 text-sm text-destructive transition-colors hover:bg-accent">
+					Delete node…
+				</button>
+			</div>
+		</HostDialog>
+	);
+}
+
 export function GraphView({
 	chainSelectOpen = false,
 	practiceSelection,
@@ -976,7 +1089,6 @@ export function GraphView({
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const interactions = useInteractionLayers();
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
-	const cardRef = useRef<HTMLDivElement | null>(null);
 	const { resolvedMode, colors } = useAppearance();
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
 	// Until the first successful /api/graph answer, the graph is unknown, not empty.
@@ -1366,6 +1478,11 @@ export function GraphView({
 				}
 			}, 250);
 		};
+		// Canvas drags suppress the native focus change. End phone input
+		// before opening a dialog so closing it cannot reopen the keyboard.
+		const finishSearch = () => {
+			if (isMobileViewport()) searchInputRef.current?.blur();
+		};
 		const renderer = new GraphCanvasRenderer(
 			canvas,
 			{
@@ -1373,13 +1490,14 @@ export function GraphView({
 					const snap = snapshotRef.current;
 					const node = snap?.nodes.find((n) => n.id === nodeId);
 					if (!snap || !node) return;
+					finishSearch();
 					setSelected({
 						node,
 						sourceIds: snap.nodeSessions[node.id] ?? [],
 						anchor: pos,
 					});
 				},
-				onStageClick: () => setSelected(null),
+				onStageClick: () => { finishSearch(); setSelected(null); },
 				// Right-click → the node context menu (node interlude). Null
 				// (empty stage) closes a stale menu; a pick opens one anchored
 				// at the pointer. The name comes from the snapshot — what the
@@ -1502,16 +1620,6 @@ export function GraphView({
 		renderer.setPhysicsTuning(physicsTuning, reheat);
 		physicsRendererRef.current = renderer;
 	}, [physicsTuning, isEmpty]);
-
-	// Position the detail card: below the clicked node, flipped above near
-	// the bottom edge, clamped horizontally. Measure before paint, then keep
-	// the same placement policy when rich content or the container resizes.
-	useLayoutEffect(() => {
-		const card = cardRef.current;
-		const container = containerRef.current;
-		if (!selected || !card || !container) return;
-		return observeNodeCardPosition(card, container, selected.anchor);
-	}, [selected, isEmpty]);
 
 	const folderFilter = folderFilterSlot && !isEmpty && organization ? createPortal(
 		<GraphFolderFilterControl organization={organization} listed={listedFolders}
@@ -1667,62 +1775,14 @@ export function GraphView({
 			))}
 			</div>
 
-			{selected && !isEmpty && (
-				<div
-					ref={cardRef}
-					// Positioned imperatively in the layout effect above; hidden
-					// until placed so the flip never flashes in the wrong spot.
-					style={{ visibility: "hidden", left: 0, top: 0 }}
-					// lh-no-drag: the card is placed anywhere on the canvas —
-					// when it lands in the top strip it must stay interactive
-					// over home.tsx's drag surface (2026-09-17).
-					className="lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
-				>
-					<NodeCardText name={selected.node.name} statement={selected.node.statement} />
-					{selected.sourceIds.length > 0 ? (
-						<div className="mt-3 flex flex-col gap-1">
-							<div className="text-xs text-muted-foreground">Sessions</div>
-							{selected.sourceIds.map((sourceId) => {
-								// An imported-notes file: a STATIC entry — the path,
-								// plain text, never a link (no session to open).
-								if (snapshot?.fileSources?.[sourceId] !== undefined) {
-									return (
-										<div key={sourceId} className="flex items-center gap-1.5">
-											<FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
-											<span className="min-w-0 flex-1 truncate px-2 py-1.5 text-sm text-muted-foreground">
-												{snapshot.fileSources[sourceId]}
-											</span>
-										</div>
-									);
-								}
-								// A real session: deep-linkable provenance.
-								return (
-									<div key={sourceId} className="flex items-center gap-1.5">
-										<Link
-											href={propositionSessionHref(selected.node, sourceId)}
-											scroll={false}
-											className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-accent"
-										>
-											{snapshot?.sessions[sourceId] ?? sourceId}
-										</Link>
-									</div>
-								);
-							})}
-						</div>
-					) : (
-						<div className="mt-3 text-xs text-muted-foreground">No sessions recorded.</div>
-					)}
-					{/* Touch has no right-click (mobile fork): the node's Delete
-					    lives in its detail card below the md breakpoint. */}
-					<button
-						type="button"
-						data-testid="card-node-delete"
-						onClick={() => setDeletingNode({ id: selected.node.id, name: selected.node.name })}
-						className="mt-3 rounded-md px-2 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:hidden"
-					>
-						Delete node…
-					</button>
-				</div>
+			{selected && snapshot && !isEmpty && (
+				<GraphNodeDetails
+					selected={selected}
+					snapshot={snapshot}
+					containerRef={containerRef}
+					onClose={() => setSelected(null)}
+					onDelete={() => setDeletingNode({ id: selected.node.id, name: selected.node.name })}
+				/>
 			)}
 			{/* The chain table overlay (chains-overlay plan, 2026-09-29):
 			    ABSOLUTE INSIDE the graph area (the session-overlay idiom —

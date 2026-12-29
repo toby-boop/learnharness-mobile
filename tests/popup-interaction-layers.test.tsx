@@ -50,13 +50,13 @@ async function key(controller: InteractionLayersController, target: Element, val
 	return event;
 }
 
-function ModalMenu({ blocked = false, searchable = false }: { blocked?: boolean; searchable?: boolean }) {
+function ModalMenu({ blocked = false, searchable = false, mobileSheetTitle }: { blocked?: boolean; searchable?: boolean; mobileSheetTitle?: string }) {
 	const [open, setOpen] = useState(true), [menu, setMenu] = useState(false), [edited, setEdited] = useState(true);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const controller = useInteractionLayers();
 	return <HostDialog open={open} onClose={() => { setOpen(false); return "closed"; }} aria-label="Parent" frame={<div data-testid="parent" />}>
 		<h2>Parent</h2><button ref={trigger} data-testid="trigger" onClick={() => setMenu(true)}>Menu</button>
-		{menu && <MenuShell anchorRef={trigger} testid="test-menu" preferredSide="down" menuClass="fixture-menu"
+		{menu && <MenuShell anchorRef={trigger} testid="test-menu" preferredSide="down" menuClass="fixture-menu" mobileSheetTitle={mobileSheetTitle}
 			onClose={() => { if (blocked) return "blocked"; setMenu(false); return "closed"; }}>
 			{searchable && <input data-testid="search" onKeyDown={event => {
 				if (event.key === "Escape" && edited) { controller.claimEscape(event); event.stopPropagation(); setEdited(false); }
@@ -66,10 +66,99 @@ function ModalMenu({ blocked = false, searchable = false }: { blocked?: boolean;
 	</HostDialog>;
 }
 
+async function withPhoneViewport(run: (resize: (mobile: boolean) => Promise<void>) => Promise<void>) {
+	const original = Object.getOwnPropertyDescriptor(window, "matchMedia");
+	const listeners = new Set<() => void>();
+	const media = {
+		matches: true,
+		addEventListener(_: string, handler: () => void) { listeners.add(handler); },
+		removeEventListener(_: string, handler: () => void) { listeners.delete(handler); },
+	};
+	Object.defineProperty(window, "matchMedia", { configurable: true, value: () => media });
+	try {
+		await run(async mobile => { await act(async () => {
+			media.matches = mobile;
+			for (const listener of listeners) listener();
+		}); });
+	} finally {
+		if (original) Object.defineProperty(window, "matchMedia", original);
+		else Reflect.deleteProperty(window, "matchMedia");
+	}
+}
+
+test("phone sheets keep one popup, dismiss without passing a tap through and preserve arrow navigation", async () => withDom(async (controller, render) => {
+	await withPhoneViewport(async () => {
+		await render(<ModalMenu mobileSheetTitle="Session actions" />);
+		await click('[data-testid="trigger"]');
+		const menu = document.querySelector<HTMLElement>("[data-lh-menu-sheet]")!;
+		const backdrop = document.querySelector<HTMLElement>("[data-lh-menu-backdrop]")!;
+		assert.equal(menu.getAttribute("aria-label"), "Session actions");
+		assert.match(menu.style.bottom, /--lh-app-h/);
+		assert.match(menu.style.maxHeight, /--lh-app-h/);
+		assert.equal(menu.parentElement, backdrop.parentElement);
+		assert.equal(controller().getTopLayer()?.rootRef.current, menu);
+		assert.equal(controller().getTopLayer()?.kind, "popup");
+		await key(controller(), menu, "ArrowDown");
+		assert.equal(document.activeElement, document.querySelector('[data-testid="first"]'));
+		await key(controller(), document.activeElement!, "ArrowUp");
+		assert.equal(document.activeElement, document.querySelector('[data-testid="last"]'));
+		menu.scrollTop = 240;
+		await render(<ModalMenu mobileSheetTitle="Move to folder" />);
+		assert.equal(menu.getAttribute("aria-label"), "Move to folder");
+		assert.equal(menu.scrollTop, 0);
+		assert.equal(document.activeElement, menu);
+		async function gesture(target: HTMLElement, type: string) {
+			const event = new window.Event(type, { bubbles: true, cancelable: true });
+			Object.assign(event, { pointerId: 1, isPrimary: true, button: 0 });
+			await act(async () => { target.dispatchEvent(event); });
+			return event;
+		}
+		await gesture(menu, "pointerdown");
+		await gesture(backdrop, "pointerup");
+		await gesture(backdrop, "click");
+		assert(menu.isConnected, "a drag that started on the sheet must not dismiss it");
+		assert.equal((await gesture(backdrop, "pointerdown")).defaultPrevented, true);
+		await gesture(backdrop, "pointerup");
+		assert(menu.isConnected);
+		await gesture(backdrop, "click");
+		assert.equal(menu.isConnected, false);
+		assert.equal(document.activeElement, document.querySelector('[data-testid="trigger"]'));
+		assert(document.querySelector('[data-testid="parent"]'));
+		await click('[data-testid="trigger"]');
+		await click("[data-lh-sheet-close]");
+		assert.equal(document.querySelector("[data-lh-menu-sheet]"), null);
+		assert(document.querySelector('[data-testid="parent"]'));
+	});
+}));
+
+test("a searchable sheet preserves its input, keyboard owner and draft across viewport changes", async () => withDom(async (controller, render) => {
+	await withPhoneViewport(async resize => {
+		await render(<ModalMenu mobileSheetTitle="Model" searchable />);
+		await click('[data-testid="trigger"]');
+		const input = document.querySelector<HTMLInputElement>('[data-testid="search"]')!;
+		assert.equal(document.activeElement, input);
+		input.value = "test model";
+		const popup = controller().getTopLayer()?.id;
+		await resize(false);
+		assert.equal(document.querySelector("[data-lh-menu-sheet]"), null);
+		assert.equal(document.querySelector('[data-testid="search"]'), input);
+		await resize(true);
+		assert.equal(controller().getTopLayer()?.id, popup);
+		assert.equal(document.activeElement, input);
+		assert.equal(document.querySelector<HTMLInputElement>("[data-lh-menu-sheet] input")?.value, "test model");
+		await key(controller(), input, "Escape");
+		assert(document.querySelector("[data-lh-menu-sheet]"), "the input owns the first Escape");
+		await key(controller(), input, "Escape");
+		assert.equal(document.querySelector("[data-lh-menu-sheet]"), null);
+		assert(document.querySelector('[data-testid="parent"]'));
+	});
+}));
+
 test("popup is portaled into its modal host; focused leaf Escape precedes menu then parent", async () => withDom(async (controller, render) => {
-	await render(<ModalMenu searchable />);
+	await render(<ModalMenu searchable mobileSheetTitle="Model" />);
 	await click('[data-testid="trigger"]');
 	const menu = document.querySelector<HTMLElement>('[data-testid="test-menu"]')!;
+	assert.equal(document.querySelector("[data-lh-menu-backdrop]"), null, "desktop keeps anchored menus");
 	assert(menu.parentElement?.hasAttribute("data-interaction-popup-host"));
 	assert(document.querySelector('[role="dialog"]')!.contains(menu));
 	const search = document.querySelector<HTMLInputElement>('[data-testid="search"]')!;

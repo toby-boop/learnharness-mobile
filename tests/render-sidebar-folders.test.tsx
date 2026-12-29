@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MoveToFolderList } from "../components/move-to-folder-list.tsx";
 import { NewFolderRow, SidebarFolderRow, SidebarFolderRule, sidebarFolderBox, sidebarRail, sidebarRowBox, sidebarRuleInset } from "../components/sidebar-folders.tsx";
 
 const folder = { id: "f1", name: "Physics", parentId: null, createdAt: "2026-10-01T00:00:00.000Z" };
@@ -8,6 +10,21 @@ const row = (depth: number, open: boolean, compact = false) => renderToStaticMar
 	<SidebarFolderRow folder={folder} depth={depth} open={open} compact={compact} dropActive={false} renaming={false} draggable
 		onToggle={() => {}} onContextMenu={() => {}} onRename={async () => {}} onRenameDone={() => {}} />,
 );
+
+it("the sidebar and Chains move sheet orders nested destinations and disables the current and forbidden rows", () => {
+	const folders = [
+		{ ...folder, id: "z", name: "Zoology" },
+		{ ...folder, id: "child", parentId: folder.id, name: "Optics" },
+		folder,
+	];
+	const { document } = parseHTML(renderToStaticMarkup(
+		<MoveToFolderList organization={{ version: 1, folders, placements: {} }} current={folder.id}
+			canMove={id => id !== "child"} onMove={() => {}} onBack={() => {}} />,
+	));
+	const buttons = Array.from(document.querySelectorAll("button"));
+	assert.deepEqual(buttons.map(b => b.textContent?.trim()), ["‹ Back", "No folder", "Physics", "Optics", "Zoology"]);
+	assert.deepEqual(buttons.filter(b => b.disabled).map(b => b.dataset.testid), ["ctx-move-f1", "ctx-move-child"]);
+});
 
 it("nested rows still start at the parent's rail without a rule on the folder heading itself", () => {
 	assert.equal(sidebarRail(0), 15);

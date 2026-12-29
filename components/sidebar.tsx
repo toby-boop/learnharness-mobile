@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
+import { MOVE_FOLDER_ITEM, MoveToFolderList } from "./move-to-folder-list";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
 import { SessionKindIcon, useKindCatalog } from "@/components/session-kind-icon";
 import { isPluginSessionKindId } from "@/src/core";
@@ -22,7 +23,7 @@ import { Hint } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { buildSessionTree, canMoveFolder, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode, type SourceOrganization } from "@/src/core";
+import { buildSessionTree, canMoveFolder, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
 import { useSourceDirectory } from "@/components/source-directory";
 import { NewFolderRow, SidebarFolderRow, SidebarFolderRule, SIDEBAR_COMPACT_ROW, sidebarNameFont, sidebarRail, sidebarRowBox, useOpenFolders, useSidebarDrop } from "@/components/sidebar-folders";
 import { useAppearance } from "@/components/settings/appearance";
@@ -40,6 +41,7 @@ import { InteractionLayersProvider, useInteractionLayers, useOptionalInteraction
 import { RecordingSign } from "@/components/recording-sign";
 import { StartupMessage, type StartupMessageOffer } from "@/components/startup-message";
 import { useIsMobile } from "@/lib/use-is-mobile";
+import { MobileBackNavigation, takeMobileBackEntry, useMobileBackDismiss } from "./mobile-back-navigation";
 import { MoreHorizontalIcon } from "lucide-react";
 
 /**
@@ -119,7 +121,7 @@ declare global {
 	}
 }
 
-/** `mobile` (mobile fork): below 768px the sidebar is a modal drawer over
+/** `mobile` (mobile fork): on phones the sidebar is a modal drawer over
  *  the content — its own open state, not persisted, closed by default and
  *  closed again after every navigation. `close` is that drawer's exit. */
 const SidebarContext = createContext<{ open: boolean; requestedOpen: boolean; toggle: () => void; mobile: boolean; close: () => void }>({
@@ -493,23 +495,7 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
 export type SessionKindFilter = SessionFilter;
 const KIND_FILTER_KEY = "lh:session-kind-filter";
 
-/** The "Move to folder…" choices (mobile fork — touch has no drag and
- *  drop): every folder in tree order, siblings by name, with its depth for
- *  indentation. Pure — exported for tests. */
-export function folderMoveOptions(organization: SourceOrganization): { id: string; name: string; depth: number }[] {
-	const out: { id: string; name: string; depth: number }[] = [];
-	const walk = (parentId: string | null, depth: number) => {
-		const children = organization.folders
-			.filter((f) => f.parentId === parentId)
-			.sort((a, b) => a.name.localeCompare(b.name));
-		for (const f of children) {
-			out.push({ id: f.id, name: f.name, depth });
-			walk(f.id, depth + 1);
-		}
-	};
-	walk(null, 0);
-	return out;
-}
+export { folderMoveOptions } from "./move-to-folder-list";
 
 /** The touch stand-in for right-click (mobile fork): a "…" button at the
  *  row's right edge, rendered only below the md breakpoint. */
@@ -527,42 +513,13 @@ function RowMoreButton({ label, onOpen }: { label: string; onOpen: (e: React.Mou
 	);
 }
 
-const MENU_ITEM = "flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent max-md:py-2.5 max-md:text-sm";
 const SESSION_ACTION = "flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-md:min-h-10";
-
-/** The move list shared by the session and folder menus (mobile fork). */
-function MoveToFolderList({ organization, current, canMove, onMove, onBack }: {
-	organization: SourceOrganization;
-	current: string | null;
-	canMove: (parentId: string | null) => boolean;
-	onMove: (parentId: string | null) => void;
-	onBack: () => void;
-}) {
-	const options = folderMoveOptions(organization);
-	return (
-		<>
-			<button type="button" data-testid="ctx-move-back" onClick={onBack} className={cn(MENU_ITEM, "text-muted-foreground")}>
-				‹ Back
-			</button>
-			<div className="my-0.5 border-t border-border/60" aria-hidden="true" />
-			<button type="button" data-testid="ctx-move-root" disabled={current === null || !canMove(null)} onClick={() => onMove(null)}
-				className={cn(MENU_ITEM, "disabled:opacity-40")}>
-				No folder
-			</button>
-			{options.map((o) => (
-				<button key={o.id} type="button" data-testid={`ctx-move-${o.id}`} disabled={o.id === current || !canMove(o.id)} onClick={() => onMove(o.id)}
-					className={cn(MENU_ITEM, "disabled:opacity-40")} style={{ paddingLeft: 10 + o.depth * 14 }}>
-					<span className="min-w-0 truncate">{o.name}</span>
-				</button>
-			))}
-		</>
-	);
-}
 
 function SessionsSidebar() {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
 	const { open, toggle, mobile, close } = useSidebar();
+	useMobileBackDismiss(mobile && open, close, true);
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
 	const [query, setQuery] = useState("");
 	const [storedFilter, setKindFilter] = useState<SessionKindFilter>("all");
@@ -597,7 +554,8 @@ function SessionsSidebar() {
 	// pathname unchanged. Dismiss the drawer on the selection itself.
 	const navigate = (href: string) => {
 		if (mobile) close();
-		router.push(href);
+		if (mobile && takeMobileBackEntry(href)) router.replace(href);
+		else router.push(href);
 	};
 
 	/* FUZZY (owner round 8, 2026-10-05): subsequence match ranked by
@@ -1030,7 +988,7 @@ function SessionsSidebar() {
 					>
 						<Link
 							href="/"
-							onNavigate={mobile ? close : undefined}
+							onNavigate={mobile ? event => { event.preventDefault(); navigate("/"); } : undefined}
 							aria-label="Home"
 							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
 						>
@@ -1269,6 +1227,7 @@ function SessionsSidebar() {
 					<MenuShell onClose={() => { setCtxChatId(null); return "closed"; }}
 						anchorRef={ctxAnchorRef}
 						testid="session-context-menu"
+						mobileSheetTitle={ctxMove && organization ? "Move to folder" : "Session actions"}
 						preferredSide="down"
 						menuClass="flex w-52 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
 					>
@@ -1338,7 +1297,7 @@ function SessionsSidebar() {
 							Delete…
 						</button>
 						{mobile && organization && (
-							<button type="button" data-testid="ctx-move" onClick={() => setCtxMove(true)} className={MENU_ITEM}>
+							<button type="button" data-testid="ctx-move" onClick={() => setCtxMove(true)} className={MOVE_FOLDER_ITEM}>
 								Move to folder…
 							</button>
 						)}
@@ -1359,6 +1318,7 @@ function SessionsSidebar() {
 					<MenuShell onClose={() => { setCtxFolderId(null); return "closed"; }}
 						anchorRef={folderAnchorRef}
 						testid="folder-context-menu"
+						mobileSheetTitle={ctxMove && organization ? "Move to folder" : "Folder actions"}
 						preferredSide="down"
 						menuClass="flex w-52 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
 					>
@@ -1407,7 +1367,7 @@ function SessionsSidebar() {
 							Delete
 						</button>
 						{mobile && (
-							<button type="button" data-testid="folder-ctx-move" onClick={() => setCtxMove(true)} className={MENU_ITEM}>
+							<button type="button" data-testid="folder-ctx-move" onClick={() => setCtxMove(true)} className={MOVE_FOLDER_ITEM}>
 								Move to folder…
 							</button>
 						)}
@@ -1441,10 +1401,11 @@ function SessionsSidebar() {
 export function AppShell({ children }: { children: React.ReactNode }) {
 	const [contentRoot, setContentRoot] = useState<HTMLElement | null>(null);
 	const pathname = usePathname();
+	const { mobile } = useSidebar();
 	return (
 		<HostRouteLifetimeProvider pathname={pathname}>
 		<HostContentRootContext.Provider value={contentRoot}>
-			<InteractionLayersProvider><SettingsDialogProvider>
+			<InteractionLayersProvider><MobileBackNavigation mobile={mobile}><SettingsDialogProvider>
 				<SessionsSidebar />
 				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
 				{/* The single document-level keydown listener (keyboard wave A) —
@@ -1454,7 +1415,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				<RecordingSign />
 				<PluginWidgets />
 				<StartupMessage />
-			</SettingsDialogProvider></InteractionLayersProvider>
+			</SettingsDialogProvider></MobileBackNavigation></InteractionLayersProvider>
 		</HostContentRootContext.Provider>
 		</HostRouteLifetimeProvider>
 	);

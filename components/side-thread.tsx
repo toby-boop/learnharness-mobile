@@ -1,6 +1,7 @@
 "use client";
 
 import { useIsMobile } from "@/lib/use-is-mobile";
+import { useMobileBackDismiss } from "./mobile-back-navigation";
 import { mouseFocusedControl, plainEnterIsNewline } from "./enter-submits";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, CornerDownLeft, MessageCircleQuestion, Mic, Square } from "lucide-react";
@@ -212,6 +213,7 @@ export function SideThreadPopover({ state, chatId, composer, dockAnchor, onIniti
 	// Phone layout (mobile fork): a full-screen sheet — no anchoring,
 	// dragging or resizing.
 	const mobile = useIsMobile();
+	useMobileBackDismiss(mobile, handlers.onClose);
 	const boxRef = useRef<HTMLDivElement>(null);
 	const anchor = state.anchor;
 	const observeAnchor = useCallback((box: HTMLElement) => ({

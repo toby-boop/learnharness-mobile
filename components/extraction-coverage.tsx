@@ -350,11 +350,11 @@ export function ringFill(uncoveredTokens: number, chunkTokens: number): number {
  * (resets as the fold drains coverage) + the settings signal (the
  * threshold/kill-switch re-read live).
  */
-export function CoverageRing({ chatId, refreshKey = 0 }: { chatId: string; refreshKey?: number }) {
-	return <SessionCoverageRing key={chatId} chatId={chatId} refreshKey={refreshKey} />;
+export function CoverageRing({ chatId, refreshKey = 0, inline = false }: { chatId: string; refreshKey?: number; inline?: boolean }) {
+	return <SessionCoverageRing key={chatId} chatId={chatId} refreshKey={refreshKey} inline={inline} />;
 }
 
-function SessionCoverageRing({ chatId, refreshKey }: { chatId: string; refreshKey: number }) {
+function SessionCoverageRing({ chatId, refreshKey, inline }: { chatId: string; refreshKey: number; inline: boolean }) {
 	const [graph, setGraph] = useState<GraphRead | null>(null);
 	const [coverage, setCoverage] = useState<SessionCoverage | null>(null);
 	const [open, setOpen] = useState(false);
@@ -408,6 +408,7 @@ function SessionCoverageRing({ chatId, refreshKey }: { chatId: string; refreshKe
 	// first honest read (no fake zeros — the doctrine).
 	if (basis === null || coverage === null) return null;
 	if (basis.status === "unavailable") {
+		if (inline) return <span className="px-2.5 py-2 text-muted-foreground">Extraction paused</span>;
 		return (
 			<div className="lh-no-drag relative shrink-0">
 				<Hint label="Extraction is paused: this session's record plugin is disabled or not installed" side="bottom">
@@ -420,6 +421,16 @@ function SessionCoverageRing({ chatId, refreshKey }: { chatId: string; refreshKe
 	}
 
 	const fill = ringFill(coverage.uncoveredTokens, basis.chunkTokens);
+	if (inline) return (
+		<div className="shrink-0">
+			<button type="button" data-testid="coverage-ring" aria-expanded={open} onClick={() => setOpen(!open)}
+				className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2.5 text-left hover:bg-accent">
+				<span className="size-5"><CoverageRingGlyph fill={fill} running={coverage.running} /></span>
+				Extraction coverage
+			</button>
+			{open && <div className="p-2.5 text-xs"><CoverageRingDetail coverage={coverage} chunkTokens={basis.chunkTokens} /></div>}
+		</div>
+	);
 	return (
 		<div ref={rootRef} className="lh-no-drag relative shrink-0">
 			<Hint

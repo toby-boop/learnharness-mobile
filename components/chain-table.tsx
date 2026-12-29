@@ -54,7 +54,7 @@
  * Read-only toward the graph.
  */
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import {
 	ChevronDownIcon,
 	ChevronUpIcon,
@@ -67,7 +67,8 @@ import {
 } from "lucide-react";
 import { chainsForSelection, chainSourceDirectory, folderEntryCheck, toggleSourceEntries, formatChainLine, fuzzyScore, sourceFileLabel } from "@/src/core";
 import type { GraphChain, GraphNode, SourceDirectory, SourceEntry, SourceFolder, SourceEntrySelection } from "@/src/core";
-import { EditableSourceName, SourceDragRow, sourceNameMatches, SourceFolderTree, type OrganizationChange } from "./source-folder-tree";
+import { useIsMobile } from "@/lib/use-is-mobile";
+import { ChainCheckbox, EditableSourceName, MobileDisclosure, MobileSourceLabel, phoneIndent, SourceDragRow, sourceNameMatches, SourceFolderTree, type OrganizationChange } from "./source-folder-tree";
 import { chainRow, useChainNavigation } from "./chain-navigation";
 import { useServerEvent, useServerResync } from "./server-events";
 import { TopBar } from "@/components/top-bar";
@@ -78,7 +79,7 @@ import { HostCloseButton } from "./host-close-button";
 import { DeleteSourceDialog } from "@/components/delete-source-dialog";
 import { LatexGlyph } from "@/components/latex-glyph";
 import { ToolContentResponse } from "@/components/ai-elements/message";
-import { TreeCell, TreeCheckbox, TreeDisclosure, TreeGuide, TreeHeader, TreeSelectionSpacer, TreeSeparator, treeBranchLayout, treeColumnLayout, treeRowLayout } from "./tree-presentation";
+import { TreeCell, TreeDisclosure, TreeGuide, TreeHeader, TreeSelectionSpacer, TreeSeparator, treeBranchLayout, treeColumnLayout, treeRowLayout } from "./tree-presentation";
 
 /** The sortable columns (owner ruling: all three — consistency). */
 export type ChainSortCol = "name" | "props" | "created";
@@ -169,6 +170,7 @@ export function ChainTableBody({
 	selectMode?: boolean;
 	onSelect?: () => void;
 }) {
+	const mobile = useIsMobile();
 	const [creatingFolder, setCreatingFolder] = useState(false);
 	const tableRef = useRef<HTMLDivElement>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -307,6 +309,8 @@ export function ChainTableBody({
 	}, [selection, byId, storedChains]);
 
 	const fullySelectedFolders = directory ? new Set([...selectedFolders].filter((id) => folderEntryCheck(directory, id, { sources: selectedSources, folders: selectedFolders }).checked)) : selectedFolders;
+	const showSelection = selectMode ? selection.size > 0 : selectedSources.size > 0 || fullySelectedFolders.size > 0;
+	const totals = `${chains.length} ${chains.length === 1 ? "chain" : "chains"} · ${nodes.length} ${nodes.length === 1 ? "node" : "nodes"}`;
 	const nameOf = (id: string) => byId.get(id)?.name ?? id;
 	const dateOf = (id: string) => byId.get(id)?.createdAt.slice(0, 10) ?? "";
 	const dirIcon = (col: ChainSortCol) =>
@@ -322,14 +326,12 @@ export function ChainTableBody({
 			    close only. Search + close carve out with lh-no-drag (the mask
 			    law: later in the DOM). */}
 			<TopBar sidebarToggle={!pickerChrome}>
-				<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-					{chains.length} {chains.length === 1 ? "chain" : "chains"} · {nodes.length} {nodes.length === 1 ? "node" : "nodes"}
-				</span>
+				{!mobile && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{totals}</span>}
 				<TopBarRecordingSign />
 				{onOrganizationChange && <button type="button" aria-label="Add folder" data-testid="add-source-folder"
-					onClick={() => setCreatingFolder(true)} className="lh-no-drag rounded-lg p-2 text-muted-foreground hover:bg-accent"><FolderPlusIcon className="size-4" /></button>}
-				<div className="relative min-w-0">
-					<SearchIcon className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+					onClick={() => setCreatingFolder(true)} className="lh-no-drag rounded-lg p-2 text-muted-foreground hover:bg-accent max-md:flex max-md:size-11 max-md:shrink-0 max-md:items-center max-md:justify-center"><FolderPlusIcon className="size-4" /></button>}
+				<div className="relative min-w-0 max-md:flex-1">
+					<SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
 					<input
 						ref={searchRef}
 						value={query}
@@ -338,10 +340,10 @@ export function ChainTableBody({
 						placeholder="Search nodes…"
 						aria-label="Search nodes"
 						spellCheck={false}
-						className="lh-no-drag h-8 w-56 max-w-full rounded-lg border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
+						className="lh-no-drag h-8 w-56 max-w-full rounded-lg border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:border-ring max-md:h-10 max-md:w-full max-md:text-base"
 					/>
 				</div>
-				<HostCloseButton data-testid="chain-table-close" aria-label="Close chains" title="Close chains" onClick={onClose} />
+				<HostCloseButton data-testid="chain-table-close" className="max-md:size-11" aria-label="Close chains" title="Close chains" onClick={onClose} />
 			</TopBar>
 
 			{/* The list: NO per-row lines (owner ruling) — the ONLY horizontal
@@ -350,18 +352,19 @@ export function ChainTableBody({
 			    two-column steps — chains pl-12 aligned with the folder icon,
 			    statements pl-21 where a chain icon would sit).
 			    All three columns sort, small chevron on active. */}
-			<div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+			<div className={`flex min-h-0 flex-1 flex-col overflow-y-auto${showSelection ? " max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))]" : ""}`}>
 				{/* The TOP rule (owner round 5: the table is framed — a line under
 			    the header, a line under the last group, lines between groups). */}
-				<TreeHeader sticky>
+				<TreeHeader sticky className="max-md:py-0! max-md:[&>button]:min-h-11">
 					<button
 						type="button"
 						data-testid="sort-name"
 						onClick={() => onSort("name")}
 						aria-sort={sort.col === "name" ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
-						{...treeColumnLayout({ grow: true, align: "left", className: "flex items-center gap-1 transition-colors hover:text-foreground" })}
+						{...treeColumnLayout({ grow: true, align: "left", className: "flex items-center gap-1 transition-colors hover:text-foreground max-md:min-w-0 max-md:flex-col max-md:items-start max-md:justify-center max-md:gap-0" })}
 					>
-						Name {dirIcon("name")}
+						<span className="flex items-center gap-1">Name {dirIcon("name")}</span>
+						{mobile && <span className="max-w-full truncate text-xs normal-case tracking-normal">{totals}</span>}
 					</button>
 					<button
 						type="button"
@@ -384,7 +387,7 @@ export function ChainTableBody({
 				</TreeHeader>
 
 				{creatingFolder && onOrganizationChange && <div className="flex items-center px-3 py-2" data-testid="new-folder-row">
-					<EditableSourceName name="" initiallyEditing onCancel={() => setCreatingFolder(false)}
+					<EditableSourceName name="" initiallyEditing inputClassName={mobile ? "h-11 text-base" : undefined} onCancel={() => setCreatingFolder(false)}
 						onSave={async (name) => {
 						const id = await onOrganizationChange({ action: "create-folder", name, parentId: null });
 						onQuery(""); if (id) navigation.focusRow(["folder", id]); setCreatingFolder(false);
@@ -396,7 +399,7 @@ export function ChainTableBody({
 					</div>
 				)}
 
-				<SourceFolderTree groups={groups} directory={directory} query={query} sort={sort} onAction={onOrganizationChange}
+				<SourceFolderTree mobile={mobile} groups={groups} directory={directory} query={query} sort={sort} onAction={onOrganizationChange}
 					onFolderCreated={(id, parentId) => {
 						onQuery("");
 						for (let parent: string | null = parentId; parent !== null; parent = directory?.organization.folders.find(folder => folder.id === parent)?.parentId ?? null) {
@@ -411,6 +414,7 @@ export function ChainTableBody({
 					const open = searching ? !foldedClusters.has(group.key) : expandedClusters.has(group.key);
 					const selectedCount = group.nodeIds.filter((id) => selection.has(id)).length;
 					const empty = group.birth === null ? group.nodeIds.length === 0 : !allSourceNodes.get(group.birth)?.size;
+					const icon = open ? <BookOpenIcon className="size-3.5 shrink-0" /> : <BookIcon className="size-3.5 shrink-0" />;
 					return (
 						<div
 							key={group.key}
@@ -418,7 +422,7 @@ export function ChainTableBody({
 							// The horizontal rules (owner rulings, rounds 2 + 5): between
 							// cluster groups AND under the last one — the table is framed
 							// top (header) and bottom. Never on individual rows.
-							{...treeBranchLayout({ depth, className: "border-b border-transparent", style: { marginLeft: depth * 36 } })}
+							{...treeBranchLayout({ depth, className: "border-b border-transparent", style: { marginLeft: mobile ? phoneIndent(depth) : depth * 36 } })}
 						>
 							{/* The TREE THREAD (owner rounds 5–6): a vertical guide at the
 							    expander arrow's column (center 37px: pl-3 + checkbox 14 +
@@ -427,12 +431,12 @@ export function ChainTableBody({
 							    bottom (top-[23px], leaving the arrow's stroke a visible
 							    gap, live-measured) and terminates exactly at the LAST
 							    checkbox bottom (bottom-[8px] = 9px from the border box minus the 1px group rule, measured). */}
-							{open && group.chains.length > 0 && (
+							{!mobile && open && group.chains.length > 0 && (
 								<TreeGuide selectionColumn depth={0} data-testid={`cluster-thread-${group.key}`} />
 							)}
 							{/* The cluster row: birth-session group header. */}
-							<SourceDragRow {...chainRow(["source", group.key], depth, open)} kind="source" id={group.key} name={group.label ?? "unlabeled"} enabled={Boolean(onOrganizationChange && group.birth)} {...treeRowLayout()}>
-								<RowCheckbox
+							<SourceDragRow {...chainRow(["source", group.key], depth, open)} kind="source" id={group.key} name={group.label ?? "unlabeled"} enabled={!mobile && Boolean(onOrganizationChange && group.birth)} {...treeRowLayout({ className: mobile ? "pl-0! pr-1! py-1!" : undefined })}>
+								<RowCheckbox mobile={mobile}
 									disabled={selectMode ? group.nodeIds.length === 0 : !directory?.sources.some((s) => s.id === group.birth)}
 									checked={selectMode ? selectedCount === group.nodeIds.length && group.nodeIds.length > 0 : group.birth !== null && selectedSources.has(group.birth)}
 									indeterminate={selectMode ? selectedCount > 0 && selectedCount < group.nodeIds.length : false}
@@ -440,10 +444,14 @@ export function ChainTableBody({
 									testid={`cluster-checkbox-${group.key}`}
 									label={selectMode ? `Select everything born in ${group.label ?? "unlabeled"}` : `Select source ${group.label ?? "unlabeled"}`}
 								/>
+								{mobile ? <MobileSourceLabel kind="source" id={group.key} name={group.label ?? "unlabeled"} icon={icon} muted={empty}
+									directory={directory} onAction={group.birth && group.kind !== null ? onOrganizationChange : undefined}
+									count={group.nodeIds.length} date={group.newestCreatedAt} notes={group.kind === "notes"}
+									open={open} onToggle={() => toggleCluster(group.key)} testid={`cluster-toggle-${group.key}`} label={`Expand cluster ${group.label ?? "unlabeled"}`} /> : <>
 								<Expander open={open} onClick={() => toggleCluster(group.key)} testid={`cluster-toggle-${group.key}`} label={`Expand cluster ${group.label ?? "unlabeled"}`} />
 								<button type="button" data-source-icon data-testid={`source-icon-${group.key}`} aria-expanded={open} aria-label={`Expand source ${group.label ?? "unlabeled"}`}
 									onClick={() => toggleCluster(group.key)} className={`flex h-5 w-3.5 shrink-0 items-center justify-center rounded ${empty ? "text-muted-foreground/60" : "text-muted-foreground"} transition-colors hover:bg-accent hover:text-foreground`}>
-									{open ? <BookOpenIcon className="size-3.5 shrink-0" /> : <BookIcon className="size-3.5 shrink-0" />}
+									{icon}
 								</button>
 								{onOrganizationChange && group.birth && group.kind !== null
 									? <EditableSourceName name={group.label ?? ""} muted={empty} onSave={(name) => onOrganizationChange({ action: "rename-source", id: group.birth!, name })} />
@@ -455,6 +463,7 @@ export function ChainTableBody({
 								<TreeCell widthClassName="w-20" align="right" className="text-xs tabular-nums text-muted-foreground">
 									{group.newestCreatedAt.slice(0, 10)}
 								</TreeCell>
+								</>}
 							</SourceDragRow>
 
 							{/* The chain rows — clearly indented under the folder
@@ -472,23 +481,24 @@ export function ChainTableBody({
 												    (center 73px), from the chain row's checkbox bottom
 												    (top-[22px]) to the LAST statement row's checkbox bottom
 												    (bottom-[8px]) — live-measured anchors. */}
-												{chainOpen && memberIds.length > 0 && (
+												{!mobile && chainOpen && memberIds.length > 0 && (
 													<TreeGuide selectionColumn depth={1} variant="compact" data-testid={`chain-thread-${chain.id}`} />
 												)}
 											<div
 												{...chainRow(["chain", group.key, chain.id], depth + 1, chainOpen)}
 												data-testid={`chain-row-${chain.id}`}
 												aria-label={formatChainLine(chain, Object.fromEntries([...byId.entries()].map(([id, n]) => [id, { name: n.name }])))}
-												{...treeRowLayout({ depth: 1, variant: "compact" })}
+												{...treeRowLayout({ depth: 1, variant: "compact", className: mobile ? "pl-3!" : undefined })}
 											>
-												{selectMode ? <RowCheckbox
+												{selectMode ? <RowCheckbox mobile={mobile}
 													checked={selectedInChain === memberIds.length && memberIds.length > 0}
 													indeterminate={selectedInChain > 0 && selectedInChain < memberIds.length}
 													onToggle={(next) => onToggleNodes(memberIds, next)}
 													testid={`chain-checkbox-${chain.id}`}
 													label={`Select chain ${nameOf(chain.conclusion)}`}
-												/> : <TreeSelectionSpacer />}
-												<Expander open={chainOpen} onClick={() => onToggleChain(chain.id)} testid={`chain-toggle-${chain.id}`} label={`Expand chain ${nameOf(chain.conclusion)}`} />
+												/> : !mobile && <TreeSelectionSpacer />}
+												<ChainLine mobile={mobile} open={chainOpen} onToggle={() => onToggleChain(chain.id)} testid={`chain-toggle-${chain.id}`}
+													label={`Expand chain ${nameOf(chain.conclusion)}`} count={memberIds.length} date={dateOf(chain.conclusion)}>
 												{/* The chain line: proposition names as faint-outlined
 												    chips. THE LOGIC IS THE PAYLOAD (owner rulings,
 												    2026-09-30): premises join with the LaTeX LAND (∧),
@@ -503,7 +513,7 @@ export function ChainTableBody({
 													{memberIds.map((id, i) => {
 														const isConclusion = i === memberIds.length - 1;
 														return (
-															<span key={id} className="flex items-center">
+															<span key={id} className="flex items-center max-md:min-w-0 max-md:max-w-full">
 																{i > 0 && (isConclusion ? (
 																	<LatexGlyph
 																		cmd="\implies"
@@ -519,7 +529,7 @@ export function ChainTableBody({
 																))}
 																<span
 																	data-testid={`prop-chip-${id}`}
-																	className="rounded border border-border/70 bg-muted/30 px-1.5 py-0.5"
+																	className="rounded border border-border/70 bg-muted/30 px-1.5 py-0.5 max-md:[overflow-wrap:anywhere]"
 																>
 																	{nameOf(id)}
 																</span>
@@ -527,12 +537,7 @@ export function ChainTableBody({
 														);
 													})}
 												</span>
-												<TreeCell widthClassName="w-14" align="right" className="text-xs tabular-nums text-muted-foreground">
-													{memberIds.length}
-												</TreeCell>
-												<TreeCell widthClassName="w-20" align="right" className="text-xs tabular-nums text-muted-foreground">
-													{dateOf(chain.conclusion)}
-												</TreeCell>
+												</ChainLine>
 											</div>
 
 											{/* The propositions — their STATEMENT text directly (owner
@@ -550,22 +555,21 @@ export function ChainTableBody({
 															{...chainRow(["prop", group.key, chain.id, id], depth + 2)}
 															data-testid={`prop-row-${id}`}
 															data-chain-statement
-															{...treeRowLayout({ depth: 2, variant: "detail" })}
+															{...treeRowLayout({ depth: 2, variant: "detail", className: mobile ? "pl-6! [overflow-wrap:anywhere]" : undefined })}
 														>
-															{selectMode ? <RowCheckbox
+															{selectMode ? <RowCheckbox mobile={mobile}
 																checked={selection.has(id)}
 																onToggle={(next) => onToggleNodes([id], next)}
 																testid={`prop-checkbox-${id}`}
 																label={`Select node ${node.name}`}
-															/> : <TreeSelectionSpacer />}
+															/> : !mobile && <TreeSelectionSpacer />}
 															<ToolContentResponse
 																mode="static"
 																className="min-w-0 flex-1 text-muted-foreground [--font-prose:var(--font-ui)] [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.625] [&_[data-streamdown=inline-code]]:[font-size:inherit] [&_[data-streamdown=inline-code]]:[color:inherit]"
 															>
 																{node.statement}
 															</ToolContentResponse>
-															<TreeCell widthClassName="w-14" />
-															<TreeCell widthClassName="w-20" />
+															{!mobile && <><TreeCell widthClassName="w-14" /><TreeCell widthClassName="w-20" /></>}
 														</div>
 													);
 												})}
@@ -581,11 +585,11 @@ export function ChainTableBody({
 			{/* The floating selection bar (owner ruling: never shifts layout —
 			    the Google-Photos pattern). Appears only when something is
 			    selected; floats over the table's bottom edge. */}
-			{(selectMode ? selection.size > 0 : selectedSources.size > 0 || fullySelectedFolders.size > 0) && (
-				<div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-4">
+			{showSelection && (
+				<div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-4 max-md:px-2 max-md:pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
 					<div
 						data-testid="chain-selection-bar"
-						className="pointer-events-auto flex items-center gap-3 rounded-full border bg-card py-2 pl-4 pr-2 shadow-lg"
+						className="pointer-events-auto flex items-center gap-3 rounded-full border bg-card py-2 pl-4 pr-2 shadow-lg max-md:max-w-full max-md:gap-1 max-md:py-1 max-md:[&>button]:min-h-11 max-md:[&>button]:shrink-0"
 					>
 						<span data-testid="chain-selected-summary" className="text-xs font-medium">
 							{selectMode ? <>{selection.size} {selection.size === 1 ? "node" : "nodes"} → {derived.length} {derived.length === 1 ? "chain" : "chains"}</>
@@ -635,6 +639,16 @@ export function ChainTableBody({
 	);
 }
 
+function ChainLine({ mobile, ...props }: ComponentProps<typeof MobileDisclosure> & { mobile: boolean }) {
+	if (mobile) return <MobileDisclosure {...props} />;
+	return <>
+		<Expander open={props.open} onClick={props.onToggle} testid={props.testid} label={props.label} />
+		{props.children}
+		<TreeCell widthClassName="w-14" align="right" className="text-xs tabular-nums text-muted-foreground">{props.count}</TreeCell>
+		<TreeCell widthClassName="w-20" align="right" className="text-xs tabular-nums text-muted-foreground">{props.date}</TreeCell>
+	</>;
+}
+
 /** The rotating chevron — collapsed points right, expanded rotates down
  *  (owner ruling: the affordance must read on every expandable row). */
 function Expander({ open, onClick, testid, label }: { open: boolean; onClick: () => void; testid: string; label: string }) {
@@ -644,6 +658,7 @@ function Expander({ open, onClick, testid, label }: { open: boolean; onClick: ()
 /** The checkbox — checked/indeterminate (partial chains/clusters); DOM
  *  property set via ref (React does not expose `indeterminate`). */
 function RowCheckbox({
+	mobile,
 	checked,
 	disabled = false,
 	indeterminate = false,
@@ -651,6 +666,7 @@ function RowCheckbox({
 	testid,
 	label,
 }: {
+	mobile: boolean;
 	checked: boolean;
 	disabled?: boolean;
 	indeterminate?: boolean;
@@ -659,7 +675,7 @@ function RowCheckbox({
 	label: string;
 }) {
 	return (
-		<TreeCheckbox disabled={disabled} checked={checked} indeterminate={indeterminate}
+		<ChainCheckbox mobile={mobile} disabled={disabled} checked={checked} indeterminate={indeterminate}
 			data-testid={testid} aria-label={label} onChange={(e) => onToggle(e.target.checked)} />
 	);
 }

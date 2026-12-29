@@ -9,6 +9,7 @@ import {
 } from "@/components/session-find-dom";
 import { scrollSessionTarget, type SessionScrollContext } from "@/components/session-navigation";
 import { useOptionalInteractionLayers } from "./interaction-layers";
+import { useMobileBackDismiss } from "./mobile-back-navigation";
 import { hasLegacyInteractionForeground, isInteractionScopeEligible } from "./plugin-input-focus";
 import { rightPanelOrigin } from "./right-panel-state";
 
@@ -79,6 +80,7 @@ export function SessionFind({ scopeRef, scrollContextRef }: {
 		setOpen(false);
 		if (isInteractionScopeEligible(previousFocus.current, controller)) previousFocus.current!.focus({ preventScroll: true });
 	}, [controller]);
+	useMobileBackDismiss(open, close);
 
 	useEffect(() => {
 		const onFind = () => {
@@ -157,13 +159,13 @@ export function SessionFind({ scopeRef, scrollContextRef }: {
 	};
 
 	if (!open) return null;
-	const buttonClass = "flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40";
+	const buttonClass = "flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 max-md:size-11";
 	return (
 		<div
 			role="search"
 			aria-label="Session Find"
 			data-testid="session-find"
-			className="lh-no-drag flex h-10 shrink-0 items-center gap-2 border-b border-border px-6 font-ui text-sm"
+			className="lh-no-drag flex h-10 shrink-0 items-center gap-2 border-b border-border px-6 font-ui text-sm max-md:h-12 max-md:gap-0 max-md:pl-3 max-md:pr-1"
 			onKeyDown={(event) => {
 				if (event.key === "Enter") {
 					event.stopPropagation(); // NEVER reach question/global Enter submits.
@@ -180,7 +182,7 @@ export function SessionFind({ scopeRef, scrollContextRef }: {
 				}
 			}}
 		>
-			<SearchIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+			<SearchIcon className="size-4 shrink-0 text-muted-foreground max-md:hidden" aria-hidden />
 			<input
 				ref={inputRef}
 				aria-label="Find in session"
@@ -188,7 +190,7 @@ export function SessionFind({ scopeRef, scrollContextRef }: {
 				value={query}
 				onChange={(event) => setQuery(event.target.value)}
 				spellCheck={false}
-				className="lh-input min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
+				className="lh-input min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground max-md:h-11 max-md:text-base"
 			/>
 			<output aria-live="polite" data-testid="session-find-count" className="shrink-0 text-xs tabular-nums text-muted-foreground">
 				{query ? `${result.index + 1}/${result.count}` : ""}

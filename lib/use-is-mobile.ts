@@ -2,13 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 
-/**
- * The phone layout switch (mobile fork): portrait phones only. Mirrors
- * Tailwind's `max-md:` variant (`width < 48rem` = 768px) so CSS-only and
- * JS-driven mobile rules flip at the same width. Landscape phones and
- * tablets stay on the desktop layout.
- */
-export const MOBILE_QUERY = "(width < 48rem)";
+/** Match the phone variants in globals.css, including short landscape windows. */
+export const MOBILE_QUERY = "(width < 48rem), (width < 64rem) and (height <= 30rem)";
 
 /** Test DOMs (linkedom/happy-dom) and very old engines lack matchMedia:
  *  treat them as desktop. */

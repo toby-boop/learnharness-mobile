@@ -3,6 +3,14 @@
    trigger document-wide style/layout work on long transcripts. */
 @source not inline("container");
 
+/* Keep the CSS variants and JS input/keyboard behavior on the same layout
+   when a phone rotates. Ordinary tablet and desktop heights use md. */
+@custom-variant max-md {
+	@media (width < 48rem), (width < 64rem) and (height <= 30rem) { @slot; }
+}
+@custom-variant md {
+	@media (width >= 48rem) and (height > 30rem), (width >= 64rem) { @slot; }
+}
 @custom-variant dark (&:is(.dark *));
 /* A ring marks what Enter presses, so a mouse-focused control shows none
    (components/focus-origin.ts). */
@@ -1485,12 +1493,10 @@ header.lh-wco-gutter div:has(> [data-testid="recording-sign"]) {
 	.lh-focus-flash { animation-timing-function: step-end; }
 }
 
-/* ── Mobile fork: phone layout (portrait, width < 48rem = Tailwind md) ──
-   Desktop is untouched: every rule here is gated by the same width the
-   JS hook (lib/use-is-mobile.ts) and the `max-md:` variant use. */
+/* Mobile layout. Keep these media rules in sync with MOBILE_QUERY. */
 
 /* Notch / home-indicator padding for full-height drawers and sheets. */
-@media (width < 48rem) {
+@media (width < 48rem), (width < 64rem) and (height <= 30rem) {
 	.lh-safe-y {
 		padding-top: env(safe-area-inset-top);
 		padding-bottom: env(safe-area-inset-bottom);
@@ -1508,7 +1514,7 @@ header.lh-wco-gutter div:has(> [data-testid="recording-sign"]) {
 	}
 }
 
-@media (width < 48rem) {
+@media (width < 48rem), (width < 64rem) and (height <= 30rem) {
 	html {
 		/* No double-tap zoom delay; pinch zoom stays available. */
 		touch-action: manipulation;
@@ -1546,7 +1552,7 @@ header.lh-wco-gutter div:has(> [data-testid="recording-sign"]) {
 	}
 }
 
-@media (width < 48rem) {
+@media (width < 48rem), (width < 64rem) and (height <= 30rem) {
 	/* Full-height shells follow the visual viewport (keyboard-aware; set
 	   by SidebarProvider), falling back to the dynamic viewport. */
 	.h-dvh {
@@ -1636,9 +1642,9 @@ header.lh-wco-gutter div:has(> [data-testid="recording-sign"]) {
 	}
 }
 
-@media (width < 48rem) {
+@media (width < 48rem), (width < 64rem) and (height <= 30rem) {
 	/* Shared right panel (docked side question, demos, Session Notes) opens
-	   as a full-screen sheet on portrait phones. */
+	   as a full-screen sheet on phones. */
 	.lh-right-panel {
 		position: fixed;
 		inset: 0;
@@ -1659,7 +1665,56 @@ header.lh-wco-gutter div:has(> [data-testid="recording-sign"]) {
 	}
 }
 
-@media (width < 48rem) {
+@media (width < 48rem), (width < 64rem) and (height <= 30rem) {
+	/* Put the controls on their own line. A zero-height message jump stays
+	   zero-height unless it actually hosts a side question. */
+	.lh-chat-session-layout {
+		--lh-compact-action-width: 0.75rem;
+	}
+	.lh-transcript-column {
+		--lh-transcript-action-width: 0.75rem;
+	}
+	.lh-transcript-flow > [data-transcript-anchor]:has(> .lh-transcript-action-rail) {
+		block-size: auto;
+	}
+	.lh-transcript-action-rail {
+		--lh-transcript-action-size: 2.5rem;
+		position: relative;
+		inset: auto;
+		inline-size: 100%;
+		block-size: var(--lh-transcript-action-size);
+	}
+	.lh-transcript-action-buttons,
+	.lh-transcript-action-rail > [data-transcript-action-trigger] {
+		left: auto;
+		right: 0;
+		translate: none;
+		flex-direction: row;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		max-width: 100%;
+	}
+	.lh-transcript-action-rail button {
+		width: var(--lh-transcript-action-size);
+		height: var(--lh-transcript-action-size);
+	}
+	[data-reading-mode] [data-lh-panel="main"] > header.lh-wco-gutter {
+		display: none;
+	}
+	/* Keep the dock measurable so restoring a draft needs no remount or
+	   second layout pass. Exclude it from focus and pointer interaction. */
+	[data-reading-mode] .lh-chat-dock-overlay {
+		visibility: hidden;
+	}
+	/* Keep the copy action out of the first line, even while panning. */
+	:is([data-testid="md-code"], [data-testid="md-table"]):has(> span > [data-testid="md-copy"]) {
+		padding-top: 2.75rem;
+	}
+	[data-testid="md-copy"] {
+		opacity: 1;
+		width: 2.5rem;
+		height: 2.5rem;
+	}
 	/* Wide content (tables, code) scrolls inside its own wrapper; the
 	   transcript itself never pans sideways on a phone. */
 	[data-session-surface] [role="log"] {

@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { computePopupPlacement, popupAnchorRect, useAnchoredPlacement, type PopupAlign, type PopupPlacement, type PopupSide } from "./anchored-popup-placement";
 import { createPortal } from "react-dom";
+import { XIcon } from "lucide-react";
 import { useIsMobile } from "@/lib/use-is-mobile";
+import { cn } from "@/lib/utils";
+import { useBackdropDismiss } from "./backdrop-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "./host-dialog";
 import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, type CloseOutcome, type CloseReason } from "./interaction-layers";
 
@@ -13,6 +16,8 @@ import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, type 
  * modal's unclipped popup host (or document.body), fixed-anchored to the
  * trigger's rect, viewport-capped. Escape ownership is shared; each site
  * supplies its close outcome and retains its own outside-pointer policy.
+ * Long menus can opt into a phone sheet with a touch backdrop, reusing
+ * the popup's existing keyboard handling, portal and interaction layer.
  *
  *  - Side: each site declares its preferred side — the composer opens UP
  *    (its control sits at screen bottom), the settings rows open DOWN;
@@ -72,6 +77,7 @@ export function MenuShell({
 	preferredSide,
 	align = "right",
 	fitViewport = false,
+	mobileSheetTitle,
 	menuClass,
 	children,
 	onClose,
@@ -93,6 +99,8 @@ export function MenuShell({
 	align?: MenuAlign;
 	/** Keep a menu near either viewport edge in bounds regardless of anchor width. */
 	fitViewport?: boolean;
+	/** Long menus can opt into a bottom sheet with a labelled close control on phones. */
+	mobileSheetTitle?: string;
 	/** The menu body classes: width, border, bg, padding, text — the
 	 *  shell adds position, z-index, the height cap, and scrolling. */
 	menuClass: string;
@@ -107,8 +115,9 @@ export function MenuShell({
 }) {
 	const menuRef = useRef<HTMLDivElement>(null);
 	const mobile = useIsMobile();
-	const placed = useAnchoredPlacement({ root: menuRef, content: fitViewport || mobile ? menuRef : undefined, anchorRef, anchorTestid, getAnchorRect, preferredSide, align });
-	const focusedOnceRef = useRef(false);
+	const sheet = mobile && mobileSheetTitle !== undefined;
+	const placed = useAnchoredPlacement({ root: menuRef, content: fitViewport || mobile ? menuRef : undefined, anchorRef, anchorTestid, getAnchorRect, preferredSide, align, suspended: sheet });
+	const focusedPage = useRef<string | null>(null);
 	const controller = useInteractionLayers();
 	const anchor = () => {
 		if (anchorRef) return anchorRef.current;
@@ -120,6 +129,25 @@ export function MenuShell({
 	const originOwner = controller.ownerOf(anchor());
 	const layer = useInteractionLayer({ kind: "popup", enabled: true, rootRef: menuRef, anchorRef: anchorRef ?? resolvedAnchorRef, ownerId: ownerId ?? originOwner?.id, onClose });
 	const portal = controller.getPortalContainer(anchor(), ownerId ?? originOwner?.id);
+	const dismiss = (reason: "backdrop" | "dismiss") => {
+		if (controller.getTopLayer()?.id === layer.id) controller.requestClose(layer.id, reason);
+	};
+	const backdropGesture = useBackdropDismiss(() => dismiss("backdrop"));
+
+	// A sheet can replace its options in place (e.g. Move to folder). Keep
+	// one popup on the stack and return to the opener only after it closes.
+	useLayoutEffect(() => {
+		if (!sheet) return;
+		const origin = resolvedAnchorRef.current;
+		const menu = menuRef.current;
+		const opener = origin?.querySelector<HTMLElement>('button[aria-expanded="true"]') ?? origin;
+		return () => {
+			if (!opener || !menu?.contains(document.activeElement) || controller.getLayer(layer.id)) return;
+			const generation = controller.getGeneration();
+			const revision = controller.getFocusRevision();
+			queueMicrotask(() => { controller.restoreFocus(opener, generation, revision); });
+		};
+	}, [controller, sheet, layer.id]);
 
 	// Announce open↔close for lockable surfaces (see MENU_OPEN_EVENT).
 	useEffect(() => {
@@ -136,14 +164,17 @@ export function MenuShell({
 	// focus runs during the hidden measuring pass, where focus() silently
 	// fails (visibility: hidden subtrees are not focusable) — this seam is
 	// the one that actually lands.
+	const visible = sheet || placed !== null;
 	useEffect(() => {
-		if (placed === null || focusedOnceRef.current || !layer.isTop) return;
-		focusedOnceRef.current = true;
+		const page = mobileSheetTitle ?? "";
+		if (!visible || focusedPage.current === page || !layer.isTop) return;
 		const el = menuRef.current;
 		if (!el) return;
+		focusedPage.current = page;
+		if (sheet) el.scrollTop = 0;
 		const input = el.querySelector<HTMLElement>("input, textarea");
 		(input ?? el).focus();
-	}, [placed, layer.isTop]);
+	}, [visible, layer.isTop, sheet, mobileSheetTitle]);
 
 	// The standard arrow machine for menus WITHOUT a search (owner: when a
 	// dropdown is expanded, the arrow keys cycle the options and never
@@ -163,7 +194,7 @@ export function MenuShell({
 		}
 		if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
 		const buttons = Array.from(
-			menuRef.current?.querySelectorAll<HTMLElement>("button:not([disabled])") ?? [],
+			menuRef.current?.querySelectorAll<HTMLElement>("button:not([disabled], [data-lh-sheet-close])") ?? [],
 		);
 		if (buttons.length === 0) return;
 		e.preventDefault();
@@ -184,45 +215,56 @@ export function MenuShell({
 		buttons[next]?.focus();
 	};
 
-	// First pass: mounted hidden at the viewport's top-left so the layout
-	// effect can measure the real content height before anything is seen.
-	// The menu is positioned ONCE and then only re-anchored — no flash.
 	if (!portal) return null;
-	if (placed === null) {
-		return createPortal(
-			<InteractionLayerOwner.Provider value={layer.id}><div
+	const zIndex = INTERACTION_LAYER_Z_BASE + layer.order;
+	// Fixed offsets are relative to the layout viewport. The visual viewport
+	// can be much shorter when the model search opens the phone keyboard.
+	const position: CSSProperties = sheet ? {
+		left: 0, right: 0, bottom: "max(0px, calc(100% - var(--lh-app-h, 100dvh)))",
+		maxHeight: "min(calc(var(--lh-app-h, 100dvh) * 0.9), calc(var(--lh-app-h, 100dvh) - env(safe-area-inset-top, 0px) - 0.5rem))",
+	} : placed ? { ...placed.style, maxHeight: placed.maxHeight }
+		: { left: 0, top: 0, visibility: "hidden" };
+	return createPortal(
+		<InteractionLayerOwner.Provider value={layer.id}>
+			{sheet && (
+				<div
+					{...backdropGesture}
+					aria-hidden="true" data-lh-menu-backdrop=""
+					className="fixed inset-0 touch-none bg-black/35" style={{ zIndex }}
+					// Keep the backdrop through pointerup. An outside-pointer handler
+					// closing on pointerdown would leave the underlying drawer exposed.
+					onPointerDown={event => { event.stopPropagation(); event.preventDefault(); }}
+					onClick={event => event.stopPropagation()}
+				/>
+			)}
+			<div
 				ref={menuRef}
-				id={menuId} role={menuLabel === undefined ? undefined : "menu"} aria-label={menuLabel}
+				id={menuId} role={sheet ? "dialog" : menuLabel === undefined ? undefined : "menu"} aria-label={sheet ? mobileSheetTitle : menuLabel}
 				data-testid={testid}
 				data-lh-menu=""
+				data-lh-menu-sheet={sheet ? "" : undefined}
 				data-lh-menu-options={highlightOptions ? "" : undefined}
-				style={{ position: "fixed", left: 0, top: 0, visibility: "hidden" }}
-				className={menuClass}
+				tabIndex={-1}
+				onKeyDown={onBodyKeyDown}
+				style={{ position: "fixed", zIndex, ...position, overflowY: visible ? "auto" : undefined }}
+				className={sheet ? cn(menuClass,
+					"w-full max-w-none scroll-pt-12 overscroll-contain rounded-t-2xl rounded-b-none border-b-0 pt-0 text-sm outline-none",
+					"pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[calc(0.75rem+env(safe-area-inset-bottom))]",
+					"[&>button]:shrink-0 [&>input]:min-h-10 [&>input]:shrink-0 [&>ul:not(:empty)]:min-h-14 [&>ul]:overscroll-contain",
+				) : `${menuClass} outline-none`}
 			>
+				{sheet && (
+					<div className="sticky top-0 z-10 mb-1 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b bg-card pl-2.5">
+						<span className="truncate font-semibold">{mobileSheetTitle}</span>
+						<button type="button" data-lh-sheet-close="" aria-label="Close" onClick={() => dismiss("dismiss")}
+							className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
+							<XIcon aria-hidden="true" className="size-5" />
+						</button>
+					</div>
+				)}
 				{children}
-			</div></InteractionLayerOwner.Provider>,
-			portal,
-		);
-	}
-	return createPortal(
-		<InteractionLayerOwner.Provider value={layer.id}><div
-			ref={menuRef}
-			id={menuId} role={menuLabel === undefined ? undefined : "menu"} aria-label={menuLabel}
-			data-testid={testid}
-			data-lh-menu=""
-			data-lh-menu-options={highlightOptions ? "" : undefined}
-			tabIndex={-1}
-			onKeyDown={onBodyKeyDown}
-			style={{ position: "fixed", zIndex: INTERACTION_LAYER_Z_BASE + layer.order, ...placed.style, maxHeight: placed.maxHeight, overflowY: "auto" }}
-			// The body is the arrow machine's focus home (input-less menus
-			// land focus here on open) — the focus STAYS, but the browser's
-			// default blue ring around it must not draw (owner, polish
-			// round). Arrow cycling moves DOM focus to the buttons, which
-			// carry their own hover/highlight; the ring is pure noise.
-			className={`${menuClass} outline-none`}
-		>
-			{children}
-		</div></InteractionLayerOwner.Provider>,
+			</div>
+		</InteractionLayerOwner.Provider>,
 		portal,
 	);
 }
