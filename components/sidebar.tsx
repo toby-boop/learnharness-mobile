@@ -42,6 +42,7 @@ import { InteractionLayersProvider, useInteractionLayers, useOptionalInteraction
 import { RecordingSign } from "@/components/recording-sign";
 import { StartupMessage, type StartupMessageOffer } from "@/components/startup-message";
 import { useIsMobile } from "@/lib/use-is-mobile";
+import { applyPhoneTextSize } from "@/lib/phone-text-size";
 import { MobileBackNavigation, takeMobileBackEntry, useMobileBackDismiss } from "./mobile-back-navigation";
 import { MoreHorizontalIcon } from "lucide-react";
 
@@ -154,6 +155,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	const [mounted, setMounted] = useState(false);
 	const mobile = useIsMobile();
 	const [mobileOpen, setMobileOpen] = useState(false);
+	useEffect(applyPhoneTextSize, []);
 	// Crossing the breakpoint either way starts the drawer closed.
 	useEffect(() => setMobileOpen(false), [mobile]);
 	const close = useCallback(() => setMobileOpen(false), []);
@@ -167,20 +169,42 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		const vv = window.visualViewport;
 		if (!mobile || !vv) return;
 		const root = document.documentElement;
+		// A keyboard: a field has focus and much of the height is gone at the
+		// same width. Collapsing browser toolbars take far less.
+		let width = 0, tallest = 0;
 		const sync = () => {
 			// Pinch zoom changes the visual viewport too. Let the user pan
 			// the magnified page without resizing or resetting it.
 			if (vv.scale !== 1) return;
 			root.style.setProperty("--lh-app-h", `${Math.round(vv.height)}px`);
+			if (vv.width !== width) {
+				width = vv.width;
+				tallest = 0;
+			}
+			tallest = Math.max(tallest, vv.height, root.clientHeight);
+			const editing = !!document.activeElement?.matches('input, textarea, [contenteditable]:not([contenteditable="false"])');
+			root.toggleAttribute("data-lh-keyboard", editing && tallest - vv.height > 160);
 			if (window.scrollY !== 0) window.scrollTo(0, 0);
 		};
+		// Focus passes through the body between two fields.
+		let frame = 0;
+		const refocus = () => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(sync);
+		};
 		sync();
+		document.addEventListener("focusin", refocus);
+		document.addEventListener("focusout", refocus);
 		vv.addEventListener("resize", sync);
 		vv.addEventListener("scroll", sync);
 		return () => {
+			cancelAnimationFrame(frame);
+			document.removeEventListener("focusin", refocus);
+			document.removeEventListener("focusout", refocus);
 			vv.removeEventListener("resize", sync);
 			vv.removeEventListener("scroll", sync);
 			root.style.removeProperty("--lh-app-h");
+			root.removeAttribute("data-lh-keyboard");
 		};
 	}, [mobile]);
 
@@ -356,7 +380,7 @@ export function timeAgo(iso: string, now = new Date()): string {
  *  typography round 5): it informed no decision — clutter. messageCount
  *  still rides the API payload, so this is a one-line flip back if it's
  *  ever wanted. */
-function sessionMeta(chat: ChatListItem, kind?: CatalogSessionKind): string {
+export function sessionMeta(chat: ChatListItem, kind?: CatalogSessionKind): string {
 	if (chat.compacting) return `Compacting context · ${timeAgo(chat.updatedAt)}`;
 	if (chat.pendingQuestion) return `Waiting for input · ${timeAgo(chat.updatedAt)}`;
 	// Practice-shaped: native practice, or a plugin kind declaring the shape.

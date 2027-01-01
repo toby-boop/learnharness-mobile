@@ -8,6 +8,9 @@ import type { QuestionRendererRegistration } from "./plugin-manager";
 import { useEditorWidthPreference, type EditorWidthPreference } from "./plugin-editor-width";
 import { QuestionDockBar } from "./question-dock";
 import { PathInput } from "./path-input";
+import { useIsMobile } from "@/lib/use-is-mobile";
+import { PHONE_PRIMARY, PhoneMic } from "./phone-dock";
+import { cn } from "@/lib/utils";
 import { finishDictation, joinDictation, usePluginQuestionDictationTarget } from "./dictation";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible, isShownOnPage } from "./plugin-input-focus";
@@ -24,16 +27,17 @@ const keyOf = (snapshot: PluginSavedQuestionSnapshot) => pluginQuestionOccurrenc
 interface PluginQuestionDockProps {
 	viewReader?: import("./session-view-readers").ViewReaderRef<{ available: boolean }>;
 	widthPreference?: EditorWidthPreference;
-	snapshot: PluginSavedQuestionSnapshot; chatId: string; draft: PluginQuestionDraft; expanded: boolean; reveal: boolean; onExpand(): void;
+	snapshot: PluginSavedQuestionSnapshot; chatId: string; draft: PluginQuestionDraft; expanded: boolean; reveal: boolean; readingClaim?: boolean; onExpand(): void;
 	prepareSubmission?: PreparePluginQuestionSubmission;
 	ready: boolean; reconciliation: "ready" | "syncing" | "failed"; available: boolean; dismissOnly?: boolean; readOnly?: boolean; readingRef: RefObject<HTMLDivElement | null>;
 	onMicAvailable(available: boolean): void; send(input: ChatInput): Promise<boolean>; dismiss(): Promise<void>;
 }
 /** Host-owned dock chrome around the registered question and editor mounts. */
-export function PluginQuestionDockContent({ viewReader, widthPreference, snapshot, chatId, draft, expanded, reveal, onExpand, ready: actionReady, reconciliation, available, dismissOnly: onlyDismiss, readOnly, readingRef, onMicAvailable, send, dismiss, registration: candidate, prepareSubmission }: PluginQuestionDockProps & { registration?: QuestionRendererRegistration }) {
+export function PluginQuestionDockContent({ viewReader, widthPreference, snapshot, chatId, draft, expanded, reveal, readingClaim = reveal, onExpand, ready: actionReady, reconciliation, available, dismissOnly: onlyDismiss, readOnly, readingRef, onMicAvailable, send, dismiss, registration: candidate, prepareSubmission }: PluginQuestionDockProps & { registration?: QuestionRendererRegistration }) {
 	const registration = questionRendererMatches(snapshot, candidate) ? candidate : undefined;
 	const ready = actionReady && !readOnly;
 	const dismissOnly = onlyDismiss || readOnly;
+	const mobile = useIsMobile();
 	const controller = useOptionalInteractionLayers();
 	const root = useRef<HTMLDivElement>(null);
 	const editor = useRef<HTMLDivElement>(null);
@@ -143,18 +147,18 @@ export function PluginQuestionDockContent({ viewReader, widthPreference, snapsho
 		if (snapshot.showThinking) { draft.thinking = joinDictation(draft.thinking, text); render(); }
 		else if (!failed && speechLease === lease.current && now.registration && leaseRegistration.current === now.registration && now.available) await speechLease?.append(text);
 	}, [key, snapshot.showThinking, speechLease, reveal, failed, draft]);
-	usePluginQuestionDictationTarget(append, !dismissOnly && !reveal);
-	const micAvailable = !dismissOnly && (reveal || snapshot.showThinking || (!!registration && leaseRegistration.current === registration && !!lease.current?.speech && available && !failed));
+	usePluginQuestionDictationTarget(append, !dismissOnly && !readingClaim);
+	const micAvailable = !dismissOnly && (readingClaim || snapshot.showThinking || (!!registration && leaseRegistration.current === registration && !!lease.current?.speech && available && !failed));
 	useEffect(() => { onMicAvailable(micAvailable); return () => onMicAvailable(false); }, [micAvailable, onMicAvailable]);
 	const unavailable = canonicalReady && (!available || !registration || failed);
 	// GET masks answer availability when the saved kind is read-only. Report
 	// the session's reason, not a question error, for a matching renderer.
 	const showUnavailable = unavailable && (!readOnly || !registration || failed);
 	const canSubmit = canonicalReady && ready && available && !!registration && leaseRegistration.current === registration && leaseKey.current === key && !failed && !!lease.current?.ready && draft.answer.status === "ready" && !submitting;
-	return <div ref={root} data-testid="plugin-question-dock">
+	return <div ref={root} data-testid="plugin-question-dock" data-dock-fill={expanded ? "" : undefined}>
 		{!expanded && <QuestionDockBar toolName="explain" question={snapshot.input.question} toolLabel={snapshot.label} variant={reveal ? "reveal" : "collapsed"} onExpand={() => { void finishDictation().then(onExpand, () => {}); }} />}
-		<div className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"}>
-			<div data-plugin-mount="" className="space-y-3 px-4 py-3">
+		<div data-dock-fill={expanded ? "" : undefined} className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"}>
+			<div data-plugin-mount="" data-dock-scroll-area={mobile ? "" : undefined} className="space-y-3 px-4 py-3">
 				<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{snapshot.input.type === "predict" ? "Prediction" : snapshot.label}</div>
 				<PluginQuestionPresentation snapshot={snapshot} chatId={chatId} registration={mountRegistration} failed={() => { setFailed(true); lease.current?.dispose(); }} />
 				{reconciliation === "syncing" && <p role="status" className="text-sm text-muted-foreground">Preparing question…</p>}
@@ -174,9 +178,10 @@ export function PluginQuestionDockContent({ viewReader, widthPreference, snapsho
 						}} className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70" placeholder="Your thinking" />
 					</>}
 					<div className="flex items-center justify-between gap-2 p-1">
-						{!dismissOnly && <span aria-hidden className="pl-1.5 text-xs text-muted-foreground">↵ submits · ⇧↵ newline</span>}
+						{mobile && expanded && micAvailable && <PhoneMic />}
+						{!dismissOnly && !mobile && <span aria-hidden className="pl-1.5 text-xs text-muted-foreground">↵ submits · ⇧↵ newline</span>}
 						{(unavailable || readOnly) && <Button type="button" variant="ghost" disabled={!ready || submitting} onClick={() => { if (latch.current || !current.current.ready) return; latch.current = true; void finishDictation().then(dismiss).catch(() => {}).finally(() => { latch.current = false; }); }}>Dismiss question</Button>}
-						{!dismissOnly && <Button type="submit" disabled={!canSubmit} className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium">Submit answer</Button>}
+						{!dismissOnly && <Button type="submit" disabled={!canSubmit} className={mobile ? cn(PHONE_PRIMARY, "ml-auto") : "ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"}>Submit answer</Button>}
 					</div>
 				</div>
 			</form>

@@ -2,7 +2,9 @@
 
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ViewReaderRef } from "./session-view-readers";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { useIsMobile } from "@/lib/use-is-mobile";
+import { AskSideQuestionButton, PHONE_PRIMARY, PhoneMic } from "@/components/phone-dock";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
@@ -47,6 +49,8 @@ export interface PracticeDockProps {
 	/** text — POST {type:"thinking"} (one lane; the register is read from the text). */
 	onSubmit: (text: string) => void;
 	onPrepareSubmission?: PrepareThinkingSubmission;
+	/** The workspace was handed over. Phones then return to the session. */
+	onSubmitted?: () => void;
 	/** Host-owned alternative editor. The native statement/thinking/controls stay shared. */
 	customInput?: {
 		editor: ReactNode;
@@ -66,7 +70,10 @@ export interface PracticeDockProps {
 	compactionRunning?: boolean;
 }
 
-export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
+export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, onSubmitted, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
+	const mobile = useIsMobile();
+	// The keyboard leaves one line for the statement until it is opened.
+	const [statementOpen, setStatementOpen] = useState(false);
 	const controller = useOptionalInteractionLayers();
 	const clipboard = useLearnerImageClipboard(Boolean(expanded && onPrepareSubmission && !customInput));
 	const rootRef = useRef<HTMLElement>(null);
@@ -111,6 +118,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				const previous = thinkingRef.current;
 				thinkingRef.current = "";
 				setThinking("");
+				onSubmitted?.();
 				return settled => afterPathInputComposition(inputRef.current, () => {
 					thinkingRef.current = restoreSubmittedText(previous, thinkingRef.current);
 					setThinking(thinkingRef.current);
@@ -124,6 +132,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 		thinkingRef.current = "";
 		setThinking("");
 		onSubmit(text);
+		onSubmitted?.();
 	};
 
 	/* ENTER SUBMITS FROM ANYWHERE (owner round 6, 2026-10-05): dictation
@@ -133,7 +142,11 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 	useEnterSubmits(submit, rootRef);
 
 	/* ── the collapsed bar ── */
-	const bar = (
+	const bar = mobile ? (
+			<button ref={element => { if (!customInput){ rootRef.current = element; } }} type="button" data-testid="practice-dock-bar" onClick={onExpand} className={cn(PHONE_PRIMARY, "w-full px-3")}>
+				Work on the problem
+			</button>
+		) : (
 			<button
 				ref={element => { if (!customInput) rootRef.current = element; }}
 				type="button"
@@ -150,15 +163,21 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 
 	/* ── the expanded form ── */
 	return (
-		<div ref={element => { rootRef.current = element; }} data-testid="practice-dock" data-problem={problemCallId}>
+		<div ref={element => { rootRef.current = element; }} data-testid="practice-dock" data-problem={problemCallId} data-dock-fill={expanded ? "" : undefined} data-dock-custom={customInput ? "" : undefined}>
 			{!expanded && bar}
-			<div hidden={!expanded}>
+			<div hidden={!expanded} data-dock-fill={expanded ? "" : undefined}>
+			{mobile && <button type="button" data-testid="practice-statement-toggle" aria-expanded={statementOpen}
+				onMouseDown={event => event.preventDefault()} onClick={() => setStatementOpen(open => !open)}
+				className="hidden h-12 w-full shrink-0 items-center gap-2 border-b border-border px-4 text-left font-prose text-base">
+				<span className="min-w-0 flex-1 truncate">{input.statement.replace(/[`*]/g, "")}</span>
+				<ChevronDownIcon aria-hidden="true" className={cn("size-5 shrink-0 text-muted-foreground transition-transform", statementOpen && "rotate-180")} />
+			</button>}
 			{/* The agent's half: the 'Problem' eyebrow (mirroring the quiz
 			    cards' label row — owner round, 2026-10-05) + the statement,
 			    markdown + LaTeX rendered, capped by the measured column
 			    (--dock-max-h; the old fixed 40vh cut long problems short). */}
-			<div data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
-				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>
+			<div data-dock-scroll-area="" data-practice-statement={statementOpen ? "open" : ""} className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
+				{!mobile && <div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>}
 				<div className="lh-prose text-[15px]">
 					<ToolContentResponse>{input.statement}</ToolContentResponse>
 				</div>
@@ -173,8 +192,8 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				data-lh-flash-box=""
 				className="m-1.5 rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 			>
-				<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					YOUR THINKING
+				<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground max-md:px-3 max-md:font-prose max-md:text-[15px] max-md:normal-case max-md:tracking-normal">
+					{mobile ? "Your thinking" : "YOUR THINKING"}
 				</div>
 				<LearnerImageStrip clipboard={clipboard} />
 				<PathInput
@@ -212,7 +231,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				    question dock's — hint left, the SAME Button (h-9, px-3.5),
 				    one p-1 row. Corner radii concentric: shell 16 − m-1.5 (6) =
 				    field 10 − p-1 (4) = button 6. */}
-				<div className="flex items-center justify-between gap-2 p-1">
+				{!mobile && <div className="flex items-center justify-between gap-2 p-1">
 					<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
 						{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 					</span>
@@ -225,8 +244,18 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 					>
 						{customInput ? "Submit" : "Submit thinking"}
 					</Button>
-				</div>
+				</div>}
 			</div>
+			{mobile && <div data-practice-footer="" className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
+				{expanded && <PhoneMic />}
+				<AskSideQuestionButton />
+				<Button type="button" data-testid="practice-send" onClick={() => submit()}
+					disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput && !clipboard.images.length)) || compactionRunning || preparing}
+					className={cn(PHONE_PRIMARY, "min-w-0 flex-1 px-3")}>
+					{customInput ? "Submit" : "Submit thinking"}
+				</Button>
+				{compactionRunning && <p role="status" className="basis-full text-sm text-muted-foreground">Compacting session…</p>}
+			</div>}
 			</div>
 		</div>
 	);

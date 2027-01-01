@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ChevronDownIcon } from "lucide-react";
 import { ConfidenceReadout } from "@/components/confidence-rail";
 import { AnsweredOptionRow, ANSWERED_OPTION_LIST } from "@/components/question-option-presentation";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -12,6 +13,7 @@ import { PathText } from "@/components/file-path-chip";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import type { QuestionAnswerData } from "@/src/core";
 import { answeredOptionLetters, answerForPresentation, parseAskInput, parseQuizInput } from "@/src/core";
+import { useIsMobile } from "@/lib/use-is-mobile";
 import { useAppearance } from "@/components/settings/appearance";
 import { questionCardLabel, questionCardStandIn } from "@/components/question-dock";
 import {
@@ -59,12 +61,16 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 	// the answer column keeps the question card's width, the question takes
 	// the rest. Measured once, the first time the card nears the screen.
 	const { appearance } = useAppearance();
+	// Phones show the two answers that matter; the rest waits behind a button.
+	const brief = useIsMobile() && answer.kind === "quiz";
+	const [showAll, setShowAll] = useState(false);
+	const compactCard = brief && !showAll;
 	const cardRef = useRef<HTMLDivElement>(null);
 	const questionColRef = useRef<HTMLDivElement>(null);
 	const questionTextRef = useRef<HTMLDivElement>(null);
 	const detailsRef = useRef<HTMLDivElement>(null);
 	const optionsRef = useRef<HTMLDivElement>(null);
-	const adaptable = appearance.adaptiveQuestions && !!toolCallId
+	const adaptable = !brief && appearance.adaptiveQuestions && !!toolCallId
 		&& (answer.kind === "quiz" || answer.kind === "ask") && (answer.options?.length ?? 0) > 0;
 	const [near, setNear] = useState(false);
 	const [cardInner, setCardInner] = useState(0);
@@ -151,6 +157,7 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 			ref={cardRef}
 			className={`${QUESTION_TRANSCRIPT_CARD} p-4 [&>*:last-child]:mb-0`}
 			data-testid="answered-card"
+			data-answer-brief={compactCard ? "" : undefined}
 			data-question-layout={columns ? "columns" : "stacked"}
 		>
 			{/* Two columns (Adapt question layout): question left; options,
@@ -182,9 +189,15 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 					{answer.options?.map((opt) => {
 						const sel = selectedIdx.has(opt.index);
 						const key = isQuiz && correctIdx.has(opt.index);
+						if (compactCard && !sel && !key) {
+							return null;
+						}
 						const letter = optionLetters.get(opt.index);
 						return (
 							<AnsweredOptionRow key={opt.index} selected={sel} correct={isQuiz ? key : undefined} letter={letter}>
+								{compactCard && <span className="block text-sm text-muted-foreground">
+									{sel ? `Your answer${answer.confidence != null ? ` · ${answer.confidence}% confident` : ""}${key ? " · correct" : ""}` : "Correct answer"}
+								</span>}
 								<ToolContentResponse>{opt.label}</ToolContentResponse>
 								{descByIndex.get(opt.index) && (
 									// Ask-option subtext (owner, 2026-10-12): same markdown path
@@ -223,7 +236,7 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 			    "I don't know" sent none (its slider was grayed out), explain and
 			    ask never had one, and records from before the feature carry no
 			    field — nothing to show, nothing rendered. */}
-			{isQuiz && answer.confidence != null && (
+			{isQuiz && !compactCard && answer.confidence != null && (
 				<ConfidenceReadout value={answer.confidence} className="mt-3" data-testid="answered-confidence" />
 			)}
 			{answer.dontKnow && isQuiz && (
@@ -231,6 +244,12 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 			)}
 			</div>
 			</div>
+
+			{brief && <button type="button" aria-expanded={showAll} onClick={() => setShowAll(all => !all)}
+				className="mt-1 flex min-h-11 w-full items-center gap-1 font-prose text-base text-[var(--lh-accent)]">
+				{showAll ? "Show less" : "Show code and all answers"}
+				<ChevronDownIcon aria-hidden="true" className={`size-4 transition-transform ${showAll ? "rotate-180" : ""}`} />
+			</button>}
 
 			{((answer.thinking ?? answer.note) || answer.images?.thinking?.length) && (
 				/* The SAME unified row (owner round, 2026-10-05): the quiz answer's

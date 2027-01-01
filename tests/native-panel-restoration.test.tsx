@@ -448,7 +448,8 @@ test("the mobile More menu hands focus straight to Find without another tap", as
 test("mobile title editing leaves Enter and Escape to the input method during composition", async () => {
 	const f = await fixture(undefined, { mobile: true });
 	try {
-		await f.clickSelector("button[data-plugin-chrome-title]");
+		await f.clickSelector('[data-testid="mobile-actions"]');
+		await f.clickSelector('[data-testid="mobile-action-rename-session"]');
 		const editor = document.querySelector<HTMLInputElement>("input[data-plugin-chrome-title]");
 		assert.ok(editor);
 		const keyDown = (key: string, isComposing: boolean, keyCode: number) => act(async () => {
@@ -466,8 +467,16 @@ test("mobile title editing leaves Enter and Escape to the input method during co
 
 for (const mobile of [false, true]) test(`Structure jump reveals the passage and retains the tab (mobile=${mobile})`, async () => {
 	const f = await fixture(undefined, { mobile, recordMessages: planMessages });
+	const openStructure = async () => {
+		if (mobile) {
+			await f.clickSelector('[data-testid="mobile-actions"]');
+			await f.clickSelector('[data-testid="mobile-action-structure"]');
+		} else {
+			await f.clickSelector('[data-testid="session-structure-chip"]');
+		}
+	};
 	try {
-		await f.clickSelector('[data-testid="session-structure-chip"]');
+		await openStructure();
 		const panel = f.panel();
 		const tab = panel.getSnapshot().active;
 		assert.ok(tab);
@@ -477,7 +486,7 @@ for (const mobile of [false, true]) test(`Structure jump reveals the passage and
 		assert.equal(panel.getSnapshot().visible, !mobile);
 		assert.equal(panel.getSnapshot().active, tab);
 		if (mobile) {
-			await f.clickSelector('[data-testid="session-structure-chip"]');
+			await openStructure();
 			assert.equal(panel.getSnapshot().visible, true);
 			assert.equal(panel.getSnapshot().active, tab);
 		}
@@ -485,19 +494,18 @@ for (const mobile of [false, true]) test(`Structure jump reveals the passage and
 	} finally { await f.close(); }
 });
 
-test("mobile Plan chip reveals a hidden pinned Plan and keeps its live diagram", async () => {
+test("mobile Plan tile reveals a hidden pinned Plan and keeps its live diagram", async () => {
 	const f = await fixture(stored({ ...planLayout, visible: false }, 2), { mobile: true, recordMessages: planMessages });
 	try {
 		const popup = planPopup();
 		assert.ok(popup);
-		const chip = '[data-testid="plan-chip"]';
-		assert.equal(document.querySelector(chip)?.getAttribute("aria-expanded"), "false");
-		await f.clickSelector(chip);
+		assert.equal(f.panel().getSnapshot().visible, false);
+		await f.clickSelector('[data-testid="mobile-actions"]');
+		await f.clickSelector('[data-testid="mobile-action-plan"]');
 		const { entries, visible, active } = f.panel().getSnapshot();
 		assert.equal(visible, true);
 		assert.equal(entries.find(entry => entry.id === active)?.identity?.[0], NATIVE_PLAN_IDENTITY[0]);
 		assert.equal(planPopup(), popup);
-		assert.equal(document.querySelector(chip)?.getAttribute("aria-expanded"), "true");
 		f.assertReadOnly();
 	} finally { await f.close(); }
 });

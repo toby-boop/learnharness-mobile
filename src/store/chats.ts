@@ -27,6 +27,20 @@ function chatFile(id: string): string {
 	return path.join(/* turbopackIgnore: true */ PATHS.chats, `${id}.json`);
 }
 
+const PENDING_PROMPT_MAX = 200;
+
+/** One line of a waiting question or problem for the session list. Code
+ *  blocks are left out: they do not survive being flattened to a line. */
+function pendingPromptOf(input: unknown): string | undefined {
+	const fields = input as { question?: unknown; statement?: unknown } | null | undefined;
+	const text = fields?.question ?? fields?.statement;
+	if (typeof text !== "string") {
+		return undefined;
+	}
+	const line = text.replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/\s+/g, " ").trim();
+	return line.length > PENDING_PROMPT_MAX ? `${line.slice(0, PENDING_PROMPT_MAX).trimEnd()}…` : line || undefined;
+}
+
 interface ChatWriteObserver {
 	committed(record: SavedChatRecord, transcriptChanged: boolean): void;
 	invalidate(): void;
@@ -266,6 +280,9 @@ function listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMe
 					}
 					const { messages, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, sessionKindBinding: _sessionKindBinding, antigravityResume: _antigravityResume, hasRecord: _hasRecord, ...summary } = record as StoredChatRecord & { hasRecord?: unknown };
 					const projected = projectMessages?.(record) ?? messages;
+					const question = danglingQuestionOf(projected);
+					const problem = activeProblemOf(projected);
+					const prompt = pendingPromptOf(question?.input ?? problem?.input);
 					return {
 						// turns and extractions stay out of the list payload (list =
 						// summaries; usage aggregates ride the full record, the picker
@@ -283,11 +300,12 @@ function listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMe
 						// native-messages.ts danglingQuestionOf). Liveness (busy) is
 						// NOT record-derived — the API route merges it (ChatListItem).
 						phase: phaseAt3Lh(messages),
-						pendingQuestion: danglingQuestionOf(projected) !== null,
+						pendingQuestion: question !== null,
 						// Practice: a posed problem with no conclude (the sidebar's
 						// "Problem waiting"); false on teaching sessions, which
 						// have no problem tool.
-						pendingProblem: activeProblemOf(projected) !== null,
+						pendingProblem: problem !== null,
+						...(prompt ? { pendingPrompt: prompt } : {}),
 					};
 				} catch (err) {
 					console.error(`[chat ${id}] summary read or projection failed:`, err);

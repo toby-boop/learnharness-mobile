@@ -29,6 +29,7 @@
 
 import { cloneElement, createContext, isValidElement, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { CheckIcon, CopyIcon, MaximizeIcon } from "lucide-react";
+import { codeWraps } from "@/lib/code-wrap";
 import { cn } from "@/lib/utils";
 import {
 	CodeBlock,
@@ -265,7 +266,7 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps & { pass
 	const startLine = startMatch ? Number.parseInt(startMatch[1]!, 10) : undefined;
 	const lineNumbers = !/\bnoLineNumbers\b/.test(meta);
 	const fallback = (
-		<div className="group/md relative" data-testid="md-code">
+		<div className="group/md relative" data-testid="md-code" data-code-wrap={codeWraps(source, language) ? "" : undefined}>
 			{!displayOnly && !passive && <CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label="Copy code" />}
 			<CodeBlock
 				code={source}
@@ -517,6 +518,32 @@ export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
 	const { children, node, ...rest } = props;
 	const ref = useRef<HTMLTableElement>(null);
 	const markdown = useMemo(() => !displayOnly && node ? tableNodeToMarkdown(node) : undefined, [displayOnly, node]);
+	// Phones stack each row (globals.css), which hides the header row. With
+	// three or more columns the cells carry their own header as a label.
+	useEffect(() => {
+		const table = ref.current;
+		if (!table) {
+			return;
+		}
+		const labels = [...table.querySelectorAll("thead th")].map(cell => {
+			// Math keeps its source: KaTeX's own text reads a fraction backwards.
+			const copy = cell.cloneNode(true) as HTMLElement;
+			for (const math of copy.querySelectorAll(".katex[data-tex]")) {
+				math.replaceWith(math.getAttribute("data-tex") ?? "");
+			}
+			return copy.textContent?.trim() ?? "";
+		});
+		for (const row of table.querySelectorAll("tbody tr")) {
+			for (const [index, cell] of [...row.children].entries()) {
+				const label = labels.length > 2 && index > 0 ? labels[index] : undefined;
+				if (label) {
+					cell.setAttribute("data-lh-column", label);
+				} else {
+					cell.removeAttribute("data-lh-column");
+				}
+			}
+		}
+	}, [children]);
 	return (
 		<div className="group/md relative my-4" data-testid="md-table">
 			{!displayOnly && <CopyCorner

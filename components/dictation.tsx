@@ -358,7 +358,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 }
 
 /** The meter is the only live recording feedback. */
-export function DictationBar({ dictation, disabled = false }: { dictation: Dictation; disabled?: boolean }) {
+export function DictationBar({ dictation, disabled = false, compact = false }: { dictation: Dictation; disabled?: boolean; /** One round button, for inside a phone's input field. */ compact?: boolean }) {
 	const { phase, levelRef, toggle, active, blocked, controlRef } = dictation;
 	const [levels, setLevels] = useState<number[]>(() => new Array(METER_CELLS).fill(0));
 	const [cellCount, setCellCount] = useState(METER_CELLS);
@@ -378,6 +378,18 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
 		const ro = new ResizeObserver(fit); ro.observe(el);
 		return () => ro.disconnect();
 	}, [active]);
+	if (compact){
+		return (
+			<button ref={active ? controlRef : undefined} type="button" data-testid="dictation-toggle"
+				aria-label={active ? "Stop dictation" : "Dictate"} disabled={active ? phase === "stopping" : disabled || blocked}
+				// Keep the field focused, so the phone keyboard stays where it is.
+				onMouseDown={event => event.preventDefault()} onClick={toggle}
+				className={`flex size-11 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 ${active ? "animate-pulse bg-destructive/15 text-destructive" : "text-muted-foreground active:bg-accent"}`}>
+				{phase === "stopping" ? <Loader2Icon aria-hidden className="size-5 animate-spin" />
+					: active ? <SquareIcon aria-hidden className="size-4" fill="currentColor" /> : <MicIcon aria-hidden className="size-5" />}
+			</button>
+		);
+	}
 	// Keep the invoking button mounted while connecting. A modal FocusScope
 	// would otherwise replace lost focus, revoking the setup start's ticket.
 	return <div className={active ? "flex w-full min-w-0 items-center gap-2" : "contents"} data-testid={active ? "dictation-bar" : undefined}>

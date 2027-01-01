@@ -5,6 +5,7 @@ import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { plainEnterIsNewline } from "./enter-submits";
 import { composingQuestionKey, pluginQuestionKeySuppressed } from "./plugin-question-keys";
 import { PathInput } from "@/components/path-input";
+import { PhoneMic } from "@/components/phone-dock";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 
@@ -82,7 +83,7 @@ export function ReadingThinkingField({
 			className={
 				isExpanded
 					? "pointer-events-auto mb-2 rounded-2xl border bg-card/95 px-3 py-2 shadow-md backdrop-blur-md transition-colors focus-within:border-primary/50"
-					: "pointer-events-auto mb-1.5 flex items-center"
+					: "pointer-events-auto mb-1.5 flex items-center max-md:mb-0"
 			}
 		>
 			{!isExpanded && (
@@ -95,7 +96,7 @@ export function ReadingThinkingField({
 							rootRef.current?.querySelector<HTMLElement>("[data-file-path-input]")?.focus();
 						});
 					}}
-					className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-card/90 px-3 py-1 font-ui text-xs text-muted-foreground shadow-sm backdrop-blur-md transition-colors hover:border-border hover:bg-card hover:text-foreground max-md:min-h-9"
+					className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-card/90 px-3 py-1 font-ui text-xs text-muted-foreground shadow-sm backdrop-blur-md transition-colors hover:border-border hover:bg-card hover:text-foreground max-md:hidden"
 				>
 					+ Thinking while reading…
 				</button>
@@ -169,6 +170,7 @@ export function ReadingThinkingField({
 					placeholder="Whatever comes to mind as you read."
 					className="field-sizing-content lh-input max-h-40 w-full resize-none bg-transparent py-0.5 outline-none placeholder:text-muted-foreground/70"
 				/>
+				{isExpanded && claim && <div className="flex justify-end empty:hidden"><PhoneMic /></div>}
 			</div>
 		</div>
 	);

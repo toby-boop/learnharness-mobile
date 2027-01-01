@@ -146,6 +146,29 @@ export function PluginSessionTopBarActions({ readContext, captureContext, refres
 	return context ? <PluginTopBarActions context={context} captureContext={captureContext} /> : null;
 }
 
+/** The same session actions as tiles in the phone's session sheet. */
+export function PluginSessionSheetActions({ readContext, captureContext, close, tileClass }: {
+	readContext: () => TopBarContext | undefined;
+	captureContext: () => PluginActionContext | undefined;
+	/** The sheet must be gone before an action reads or opens anything. */
+	close: () => void;
+	tileClass: string;
+}) {
+	const { snapshot } = usePlugins();
+	const context = readContext();
+	if (!context){
+		return null;
+	}
+	const page = findSurfaceBoundary(context.surface === "session" ? context.surfaceTarget : undefined);
+	return <>
+		{placedPluginActions(snapshot.plugins, context).map(item => <ActionButton key={item.key} item={item} context={context} className={tileClass}
+			captureContext={() => { close(); return captureContext(); }} />)}
+		{page && placedPluginTopBarItems(snapshot.plugins, context).map(item => <div key={item.key} className="col-span-full flex items-center justify-between gap-2 px-2.5">
+			<span>{item.label}</span><TopBarMount item={item} page={page} readContext={readContext} />
+		</div>)}
+	</>;
+}
+
 const OVERFLOW_ACTION = "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground";
 const LOCAL_CONTROL_KEYS = /^(?:[0-9 ]|Arrow(?:Up|Down|Left|Right)|Home|End)$/;
 

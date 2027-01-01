@@ -2,10 +2,14 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { isMobileViewport } from "@/lib/use-is-mobile";
+import { isMobileViewport, useIsMobile } from "@/lib/use-is-mobile";
+import { PhoneHomeSessions } from "@/components/phone-home-sessions";
+import { PhoneMicContext } from "@/components/phone-dock";
+import { useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
+import { cn } from "@/lib/utils";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
-import { ChevronDownIcon, DumbbellIcon } from "lucide-react";
+import { ChevronDownIcon, DumbbellIcon, SettingsIcon } from "lucide-react";
 import { GraphView } from "@/components/graph-view";
 import { MinimalHome } from "@/components/minimal-home";
 import { SetupDialog } from "@/components/setup-dialog";
@@ -238,6 +242,12 @@ export function Home({
 	const practiceShaped = shape === "practice";
 	const [practiceProps, setPracticeProps] = useState<{ id: string; name: string; statement: string }[]>([]);
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
+	// Phones show one thing at a time: the sessions first, the graph in its
+	// own tab. Picking nodes needs the graph, so it borrows that tab.
+	const mobile = useIsMobile();
+	const { open: openSettings } = useSettingsDialog();
+	const [phoneTab, setPhoneTab] = useState<"sessions" | "graph">("sessions");
+	const showSessions = mobile && phoneTab === "sessions" && !chainSelectOpen;
 	// The chain table is CONTROLLED off this id set (the lifted pick).
 	const pickedIds = useMemo(() => new Set(practiceProps.map((p) => p.id)), [practiceProps]);
 
@@ -307,6 +317,36 @@ export function Home({
 		}
 	};
 
+	const composerStats = (
+		<StatsBar
+			dictationSlot={mobile ? undefined : <DictationBar dictation={dictation} disabled={busy} />}
+			turns={[] as TurnUsage[]}
+			leadingSlot={kinds.length > 1 ? (
+				<div className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="home-mode-switch">
+					{kinds.map((kind) => (
+						<button
+							key={kind.id}
+							type="button"
+							data-testid={`home-mode-${kind.id}`}
+							aria-pressed={mode === kind.id}
+							onClick={() => setMode(kind.id)}
+							className={
+								"flex min-w-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors max-md:min-h-11 max-md:px-3.5 max-md:font-prose max-md:text-base max-md:normal-case max-md:tracking-normal " +
+								(mode === kind.id
+									? "bg-accent text-foreground"
+									: "text-muted-foreground hover:text-foreground")
+							}
+						>
+							{kind.id === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" />
+								: kind.icon ? <SessionKindIcon icon={kind.icon} className="size-3" /> : null}
+							<span className="min-w-0 truncate">{kind.label}</span>
+						</button>
+					))}
+				</div>
+			) : undefined}
+		/>
+	);
+
 	return (
 		<div ref={frameRef} data-page-frame="" className="flex h-dvh min-w-0">
 			<div data-lh-panel="main" className="relative min-w-0 flex-1">
@@ -333,14 +373,18 @@ export function Home({
 			{/* A plugin record's view (stage C, owner C1): the body is the
 			    plugin's; the host frames it below the header, scrolling
 			    clear of the floating composer. */}
-			{recordPending ? null : !onGraph && "mount" in record ? (
+			{showSessions ? (
+				<main className="absolute inset-x-0 bottom-0 top-14 overflow-y-auto overscroll-contain pb-[var(--lh-home-dock,0px)]">
+					<PhoneHomeSessions />
+				</main>
+			) : recordPending ? null : !onGraph && "mount" in record ? (
 				<main className="absolute inset-0 flex flex-col pt-13" data-testid="home-record-view">
 					<div data-plugin-view-scroll="" className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-44">
 						<PluginMountPoint key={record.id} pluginId={record.pluginId} mount={record.mount} label={record.label} />
 					</div>
 				</main>
 			) : (
-			<main className="absolute inset-0">
+			<main className="absolute inset-0 max-md:top-14">
 				{rendering ? (
 					<GraphView
 						folderFilterSlot={folderFilterSlot}
@@ -364,8 +408,8 @@ export function Home({
 			    OVER the graph (no gradient: the graph runs clean under it to the
 			    bottom edge). Matches chat.tsx's DOCK geometry (max-w-[46rem]
 			    px-4) so nothing shifts when a session starts (owner). */}
-			{kinds.length > 0 && !recordPending && <div ref={measureHomeDock} className="pointer-events-none absolute inset-x-0 bottom-0 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-				<div data-dictation-scope="" className="pointer-events-auto mx-auto w-full max-w-[46rem] px-4 max-md:max-h-[calc(var(--lh-app-h,100dvh)-5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-md:overflow-y-auto max-md:overscroll-contain">
+			{kinds.length > 0 && !recordPending && <div ref={measureHomeDock} className="pointer-events-none absolute inset-x-0 bottom-0 pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-md:border-t max-md:border-border max-md:bg-background max-md:pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
+				<div data-dictation-scope="" className="pointer-events-auto mx-auto w-full max-w-[46rem] px-4 max-md:px-3 max-md:max-h-[calc(var(--lh-app-h,100dvh)-5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-md:overflow-y-auto max-md:overscroll-contain">
 					<DictationNotice {...dictation} />
 					{/* The pick bar (owner vision, 2026-10-04): the chain
 					    table's selection is PERSISTENT — picked
@@ -398,7 +442,9 @@ export function Home({
 						)}
 					/>
 					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
-					<div data-attachment-composer="" className="rounded-2xl border bg-card shadow-lg">
+					{mobile && <div className="pb-1.5">{composerStats}</div>}
+					<PhoneMicContext.Provider value={mobile ? <DictationBar compact dictation={dictation} disabled={busy} /> : null}>
+					<div data-attachment-composer="" className="rounded-2xl border bg-card shadow-lg max-md:shadow-none">
 						<Composer
 							inputRef={topicInputRef}
 							value={topic}
@@ -417,48 +463,23 @@ export function Home({
 							autoFocus={!isMobileViewport()}
 						/>
 					</div>
+					</PhoneMicContext.Provider>
 					{/* Same as the chat view's under-composer stats bar (owner) — no
 					    session yet, so the LEFT side renders nothing (wave 7 sweep)
 					    while the RIGHT keeps the strong-slot control (fix wave: the
 					    pills write /api/settings/models). */}
-					<StatsBar
-						dictationSlot={<DictationBar dictation={dictation} disabled={busy} />}
-						turns={[] as TurnUsage[]}
-						leadingSlot={kinds.length > 1 ? (
-							<div className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="home-mode-switch">
-								{kinds.map((kind) => (
-									<button
-										key={kind.id}
-										type="button"
-										data-testid={`home-mode-${kind.id}`}
-										aria-pressed={mode === kind.id}
-										onClick={() => setMode(kind.id)}
-										className={
-											"flex min-w-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors max-md:min-h-10 max-md:text-xs " +
-											(mode === kind.id
-												? "bg-accent text-foreground"
-												: "text-muted-foreground hover:text-foreground")
-										}
-									>
-										{kind.id === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" />
-											: kind.icon ? <SessionKindIcon icon={kind.icon} className="size-3" /> : null}
-										<span className="min-w-0 truncate">{kind.label}</span>
-									</button>
-								))}
-							</div>
-						) : undefined}
-					/>
+					{!mobile && composerStats}
 				</div>
 			</div>}
 
 			{/* Match the header's geometry and paint order over the composer,
 			    without raising the trigger above native graph overlays. */}
 			{rendering && onGraph && (
-				<div className={TOP_ROW}>
-					<SidebarToggleSpacer />
+				<div className={cn(TOP_ROW, mobile && "top-14", showSessions && "hidden")}>
+					{!mobile && <SidebarToggleSpacer />}
 					{/* The switcher paints in host chrome. Reserve the same width
 					    here so the graph's filter remains in its own body layer. */}
-					{homeRecords.length > 1 && <div aria-hidden="true" className={`${RECORD_SLOT} invisible`}>
+					{!mobile && homeRecords.length > 1 && <div aria-hidden="true" className={`${RECORD_SLOT} invisible`}>
 						<div className={RECORD_TRIGGER}><RecordSwitcherLabel label={record.label} /></div>
 					</div>}
 					<div ref={setFolderFilterSlot} data-testid="graph-folder-filter-slot" className="pointer-events-auto empty:hidden" />
@@ -470,11 +491,29 @@ export function Home({
 			{/* Floating host chrome stays outside page-content coverage, after
 			    the region at the same owned-surface rank. The drag mask remains
 			    first so later controls retain their Electron no-drag carve-outs. */}
-			<header style={chromeStyle} className={TOP_ROW}>
+			<header style={chromeStyle} className={cn(TOP_ROW, mobile && "h-14 border-b border-border bg-background px-2 py-0")}>
 				<div className="pointer-events-auto contents">
 					<SidebarToggle />
 				</div>
-				{homeRecords.length > 1 && (
+				{mobile && <>
+					<div role="group" aria-label="Home view" className="pointer-events-auto mx-auto grid w-full max-w-64 grid-cols-2 rounded-xl border border-border bg-card">
+						{(["sessions", "graph"] as const).map(tab => (
+							<button key={tab} type="button" data-testid={`phone-home-${tab}`} aria-pressed={showSessions === (tab === "sessions")}
+								onClick={() => {
+									setChainSelectOpen(false);
+									setPhoneTab(tab);
+								}}
+								className={cn("h-11 rounded-[11px] font-prose text-base font-semibold", showSessions === (tab === "sessions") ? "bg-accent text-foreground" : "text-muted-foreground")}>
+								{tab === "sessions" ? "Sessions" : "Graph"}
+							</button>
+						))}
+					</div>
+					<button type="button" aria-label="Settings" onClick={() => openSettings()}
+						className="pointer-events-auto flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent">
+						<SettingsIcon aria-hidden="true" className="size-5" />
+					</button>
+				</>}
+				{homeRecords.length > 1 && !showSessions && (
 					<div className={`${RECORD_SLOT} pointer-events-auto`}>
 						<RecordSwitcher records={homeRecords} current={record} onPick={pickRecord} />
 					</div>

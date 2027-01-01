@@ -293,6 +293,19 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 		return () => window.removeEventListener("lh:kbd-cycle-thinking", onCycleThinking);
 	}, [levels, effectiveLevel, effectiveProvider, effectiveId, apply, interactions]);
 
+	// The phone's session sheet lists the levels instead of cycling blindly.
+	useEffect(() => {
+		const onOpenThinking = () => {
+			if (!isShownOnPage(containerRef.current, interactions) && !interactions?.isPopupOrigin(containerRef.current)){
+				return;
+			}
+			setOpen("thinking");
+			setError(null);
+		};
+		window.addEventListener("lh:open-thinking-menu", onOpenThinking);
+		return () => window.removeEventListener("lh:open-thinking-menu", onOpenThinking);
+	}, [interactions]);
+
 	// Selecting a model (click and Enter share one path): keep the
 	// thinking level only when the new model supports it — otherwise
 	// drop it (a carry-over would 400 at the server's catalog gate).

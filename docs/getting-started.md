@@ -36,6 +36,14 @@ To file a session without dragging, right-click it in the sidebar and choose **M
 
 To save a readable transcript, right-click a teaching or practice session in the sidebar and choose **Export as Markdown**. The export includes recorded learner answers, thinking (including reading notes and practice working), offered and selected question options (and any written Other answer), self-reported confidence when available, and the correct options, explanations, or reference answers revealed after submission. Session and message times use the server's local time zone (your machine in the desktop app), with a numeric UTC offset and seconds precision. It does not include model reasoning, image attachments, or separate side-question conversations. Option letters and chosen or correct markers stay inline with ordinary text. They appear above labels that begin with a blank line, a pipe (`|`), or a Markdown block such as a code block, a table, or a footnote definition. They also appear above a label if adding the markers inline would turn its text into a table. Older sessions may not have all these fields. Review the transcript for private information before sharing it.
 
+## Study on a phone
+
+On a narrow screen, **Home** opens on your sessions, with the newest one waiting for an answer at the top. The graph is in its own tab.
+
+Inside a session, a question or problem waits as a button under the lesson. Tap it to answer on the full screen. **‹ Lesson** (or **‹ Session** for a problem) takes you back to the text, and your draft stays. After you submit, you return to the lesson.
+
+The **⋯** button holds the plan, structure, search, plugin actions, model and thinking level. It also sets **Text size** for lessons. That size is saved on the phone and is separate from the reading size in **Settings**.
+
 ## Dictation
 
 Choose an engine under **Settings → Providers → Dictation**. Existing Deepgram setups continue to work without changing settings; otherwise choose an engine explicitly, even if you already have API keys for other services.

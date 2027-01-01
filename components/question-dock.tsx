@@ -16,6 +16,8 @@ import { claimHeldKey } from "./held-keys";
 import { usePlugins } from "./plugins";
 import { dispatchPluginActionShortcut } from "./plugin-shortcuts";
 import { PathInput, pathInputClassName } from "@/components/path-input";
+import { useIsMobile } from "@/lib/use-is-mobile";
+import { PHONE_PRIMARY, PhoneMic } from "@/components/phone-dock";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { QuestionPreview } from "@/components/question-preview";
@@ -53,7 +55,7 @@ import {
 import type { PrepareBuiltinSubmission } from "./plugin-submission-adapters";
 import { LearnerImageStrip, useLearnerImageClipboard } from "./learner-image-clipboard";
 import type { ClipboardImageDraft } from "./clipboard-images";
-import { ConfidenceControl, QC_CONFIDENCE_ROW, QC_CONFIDENCE_LABEL, QC_CONFIDENCE_TRACK, QC_CONFIDENCE_VALUE } from "@/components/confidence-rail";
+import { ConfidenceControl, ConfidenceSegments, QC_CONFIDENCE_ROW, QC_CONFIDENCE_LABEL, QC_CONFIDENCE_TRACK, QC_CONFIDENCE_VALUE } from "@/components/confidence-rail";
 import { QuestionOptionRow, QuestionOptionMark, QC_OPTION_LIST, QC_OPTION_ROW, QC_OPTION_MARK, QC_OPTION_LABEL, QC_OPTION_LETTER } from "@/components/question-option-presentation";
 import {
 	ANSWER_COLUMN_FRAME,
@@ -287,7 +289,7 @@ export function QuestionDock({
 					}
 				/>
 			)}
-			<div className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"}>
+			<div data-dock-fill={expanded ? "" : undefined} className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"}>
 				<QuestionDockForm
 					viewReader={viewReader}
 					toolName={toolName}
@@ -338,6 +340,14 @@ export function QuestionDockBar({
 	 *  label Probe/Recall — the phase boundary visible in the composer. */
 	toolLabel?: string;
 }) {
+	const mobile = useIsMobile();
+	if (mobile){
+		return (
+			<button type="button" data-testid={variant === "reveal" ? "teach-check-reveal" : "question-dock-bar"} onClick={onExpand} className={cn(PHONE_PRIMARY, "w-full px-3")}>
+				{variant === "reveal" ? "Check your understanding" : "Answer the question"}
+			</button>
+		);
+	}
 	if (variant === "reveal") {
 		return (
 			<button
@@ -406,6 +416,7 @@ function QuestionDockForm({
 	onLayout,
 }: Omit<QuestionDockProps, "expanded" | "onExpand" | "reveal">) {
 	const kind = toolQuestionKind(toolName);
+	const mobile = useIsMobile();
 	const controller = useOptionalInteractionLayers();
 	const { manager } = usePlugins();
 	const clipboard = useLearnerImageClipboard(Boolean(active && onPrepareSubmission), imageDraft);
@@ -912,7 +923,7 @@ function QuestionDockForm({
 		layout): right under the options, scrolling with them and sharing
 		their padding — in the stacked question area, or in the answer
 		column's scroller (owner: the same in both arrangements). */
-	const confidenceRow = kind === "quiz" ? (
+	const confidenceRow = kind === "quiz" && !mobile ? (
 			<div ref={confidenceRef} data-question-confidence="" className={CONFIDENCE_ROW_PAD}>
 				<ConfidenceControl label="Confidence" ariaLabel="Confidence — the probability your selected answer is correct"
 					title="The probability your selected answer is correct — 50% is a coin flip. Adjust with ←/→."
@@ -925,10 +936,11 @@ function QuestionDockForm({
 	// shared by both arrangements; the refs feed the layout probe.
 	const questionPart = (
 		<div ref={questionPartRef} data-question-part="">
-			<div className={QC_LABEL}>
-				{questionCardLabel(toolName, kind, qd.questionType)}
-				{qd.mode === "multi-select" && " · select all that apply"}
-			</div>
+			{/* On phones the page header already names the question. */}
+			{(!mobile || qd.mode === "multi-select") && <div className={QC_LABEL}>
+				{mobile ? "Select all that apply" : questionCardLabel(toolName, kind, qd.questionType)}
+				{!mobile && qd.mode === "multi-select" && " · select all that apply"}
+			</div>}
 			<div className={QC_QUESTION}>
 				<ToolContentResponse>{qd.question}</ToolContentResponse>
 			</div>
@@ -1044,7 +1056,7 @@ function QuestionDockForm({
 	);
 
 	return (
-		<div ref={rootRef} data-testid="question-dock" data-question-layout={columns ? "columns" : "stacked"} className="relative">
+		<div ref={rootRef} data-testid="question-dock" data-dock-fill="" data-question-layout={columns ? "columns" : "stacked"} className="relative">
 			{/* ONE subtree for both arrangements (identity is what keeps focus,
 			    the Other caret, scroll positions and an active drag across a
 			    layout switch): only classes and attributes change.
@@ -1089,20 +1101,25 @@ function QuestionDockForm({
 			    is for dumping, soon dictated; the button submits); text mode
 			    keeps "Your answer" with Enter-to-submit. */}
 			<form
-				className="border-t border-border/60 p-1.5"
+				className={mobile ? "flex flex-wrap items-end gap-2 border-t border-border px-3 py-2.5" : "border-t border-border/60 p-1.5"}
 				onSubmit={(e) => {
 					e.preventDefault();
 					submit();
 				}}
 			>
+				{/* Confidence belongs to an answer, so phones ask once one is picked. */}
+				{mobile && kind === "quiz" && canSubmit && !sel.dontKnow && (
+					<ConfidenceSegments value={CONFIDENCE_STOPS[confIdx]!} onChange={value => setConfIdx(CONFIDENCE_STOPS.indexOf(value))} />
+				)}
 				<div
 					data-testid={qd.mode === "text" ? "answer-field" : "thinking-field"}
 					data-lh-flash-box=""
-					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
+					className={cn("rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50",
+						mobile && "flex min-w-0 flex-1 flex-wrap items-end rounded-[14px] bg-card", mobile && qd.mode === "text" && "basis-full")}
 				>
-					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+					{!mobile && <div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 						{qd.mode === "text" ? "Your answer" : "YOUR THINKING"}
-					</div>
+					</div>}
 					<LearnerImageStrip clipboard={clipboard} />
 					{qd.mode === "text" ? (
 						<PathInput
@@ -1132,7 +1149,8 @@ function QuestionDockForm({
 								}
 							}}
 							placeholder="Type your answer…"
-							className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
+							className={cn("field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground",
+								mobile && "min-h-28 w-auto min-w-0 flex-1 px-3")}
 						/>
 					) : (
 						<PathInput
@@ -1163,16 +1181,17 @@ function QuestionDockForm({
 									submit();
 								}
 							}}
-							placeholder="Why this answer? Whatever comes to mind."
+							placeholder={mobile ? "Why this answer?" : "Why this answer? Whatever comes to mind."}
 							className={cn(
 								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70",
 								// Phase-scaled prominence: teaching invites depth,
 								// probing stays quick.
 								phase === "teach" ? "min-h-[4.5rem]" : "min-h-10",
+								mobile && "max-h-32 min-h-[46px] w-auto min-w-0 flex-1 px-3 py-3",
 							)}
 						/>
 					)}
-					<div className="flex items-center justify-between gap-2 p-1">
+					{mobile ? active && <PhoneMic /> : <div className="flex items-center justify-between gap-2 p-1">
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
 								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 						</span>
@@ -1183,8 +1202,12 @@ function QuestionDockForm({
 						>
 							Submit answer
 						</Button>
-					</div>
+					</div>}
 				</div>
+				{mobile && <Button type="submit" disabled={!canSubmit || compactionRunning || preparing} className={cn(PHONE_PRIMARY, qd.mode === "text" && "flex-1")}>
+					Submit
+				</Button>}
+				{mobile && compactionRunning && <p role="status" className="basis-full text-sm text-muted-foreground">Compacting session…</p>}
 			</form>
 		</div>
 	);

@@ -58,7 +58,8 @@ import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible, isShownOnPage } from "./plugin-input-focus";
 import { JobsContext, SavedDispatchReturnsContext, savedDispatchReturns } from "@/components/jobs-context";
-import { StatsBar } from "@/components/stats-bar";
+import { SessionUsageSummary, StatsBar } from "@/components/stats-bar";
+import { prettyModel } from "@/components/usage-format";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import {
 	isProviderKeyRefusal,
@@ -86,9 +87,9 @@ import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { useSessionPlanOpening } from "./session-plan-opening";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage, type TikzFocus } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowDownIcon, ArrowRightIcon, ChevronRightIcon, ListTreeIcon, MessageCircleQuestionIcon, ReplyIcon, WaypointsIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowRightIcon, ChevronLeftIcon, ChevronRightIcon, ListTreeIcon, MessageCircleQuestionIcon, PencilLineIcon, ReplyIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
-import { QuestionDock } from "@/components/question-dock";
+import { QuestionDock, questionCardLabel } from "@/components/question-dock";
 import { PluginQuestionDockContent } from "./plugin-question-dock";
 import { PluginQuestionPart, pluginQuestionTranscript } from "./plugin-question-part";
 import { pluginQuestionKeySuppressed, composingQuestionKey } from "./plugin-question-keys";
@@ -121,10 +122,11 @@ import { PluginPracticeConclusion } from "./plugin-practice-conclusion";
 import { ThinkingCard, ProblemCard, type PracticeThinkingData } from "@/components/practice-cards";
 import { GraphContextCard, type GraphContextData } from "@/components/graph-context-card";
 import { TopBar } from "@/components/top-bar";
-import { MobileActionsMenu } from "@/components/mobile-actions-menu";
+import { MobileActionsMenu, PHONE_TILE } from "@/components/mobile-actions-menu";
+import { AskSideQuestionButton, PHONE_SQUARE, PhoneMicContext, type PhoneScreen } from "@/components/phone-dock";
 import { isMobileViewport, useIsMobile } from "@/lib/use-is-mobile";
-import { useMobileBackDismiss } from "./mobile-back-navigation";
-import { PluginSessionTopBarActions } from "@/components/plugin-chrome";
+import { takeMobileBackEntry, useMobileBackDismiss } from "./mobile-back-navigation";
+import { PluginSessionSheetActions, PluginSessionTopBarActions } from "@/components/plugin-chrome";
 import { usePluginShortcutPage } from "@/components/plugin-shortcuts";
 import { createPluginSessionActionContext, type PluginPageActionContext, type PluginSessionViewInput } from "@/src/core";
 import { readViewInput, type SessionInputViewReader, type SessionViewTargets, type NativeQuestionViewState, type ViewReaderRef } from "./session-view-readers";
@@ -154,6 +156,7 @@ import {
 	findPendingToolCall,
 	phaseAt3,
 	phaseTimeline,
+	normalizeQuizType,
 	toolQuestionKind,
 	questionNeedsReveal,
 } from "@/src/core";
@@ -478,6 +481,8 @@ export function Chat({
 	// its 2.5s poll is only a backstop.
 	const [titleText, setTitleText] = useState(title);
 	const mobile = useIsMobile();
+	/** The question or problem covering the lesson on a phone. */
+	const [phoneScreen, setPhoneScreen] = useState<PhoneScreen | null>(null);
 	const [reading, setReading] = useState(false);
 	const readingMode = mobile && reading;
 	useEffect(() => { if (!mobile) setReading(false); }, [mobile]);
@@ -1567,6 +1572,7 @@ export function Chat({
 		if (step) return { href: `#${encodeURIComponent(messageAnchorId(step))}`, label: "Go to teaching step" };
 	};
 	const followPlanNode = (href: string, docked: boolean) => {
+		phoneScreen?.close();
 		if (!docked) closePlan();
 		else if (isMobileViewport()) findSurfaceBoundary(surfaceTarget)?.rightPanel?.hide();
 		if (window.location.hash === href) window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -1988,11 +1994,12 @@ export function Chat({
 		if (!context || !transcript) return;
 		const target = resolveOverviewTarget(transcript, destination);
 		if (!target) return;
+		phoneScreen?.close();
 		// The phone panel covers the destination. Hide it without closing the
 		// tab, so the outline keeps its filters and scroll position.
 		if (isMobileViewport()) findSurfaceBoundary(surfaceTarget)?.rightPanel?.hide();
 		jumpToSessionTarget(target, transcript, context);
-	}, [surfaceTarget]);
+	}, [surfaceTarget, phoneScreen]);
 	const transcriptPluginActions = useMemo((): TranscriptPluginActionScope | undefined => {
 		if (!pluginManager || !surfaceTarget) return;
 		const actions = pluginSnapshot.plugins.flatMap(plugin => plugin.phase === "active" && plugin.info.enabled
@@ -2289,7 +2296,7 @@ export function Chat({
 		    dock overlays the column bottom (outside the scroller); a spacer in
 		    the transcript reserves its height. data-session-surface scopes the
 		    session's reading rules (keep inline code/math whole when they fit, globals.css). */}
-		<div ref={pageFrameRef} data-page-frame="" data-session-surface="" data-reading-mode={readingMode ? "" : undefined} className="flex h-dvh min-w-0">
+		<div ref={pageFrameRef} data-page-frame="" data-session-surface="" data-reading-mode={readingMode ? "" : undefined} data-phone-screen={phoneScreen ? "" : undefined} className="flex h-dvh min-w-0">
 			<div data-lh-panel="main" className="relative flex min-w-0 flex-1 flex-col">
 				{/* The top bar is its own block (owner, top-fade round 4): in flow
 				    above the scroller on the plain page background — no gradient. Its
@@ -2302,7 +2309,8 @@ export function Chat({
 				    LH wordmark band, so the header's border-b continues that
 				    band's bottom edge as one line across the app (owner, round 6). */}
 				<TopBar
-					companionReveal={<RightPanelRevealButton target={surfaceTarget} />}
+					sidebarToggle={!mobile}
+				companionReveal={<RightPanelRevealButton target={surfaceTarget} />}
 					// While renaming the bar is NOT a drag surface: app-region:drag
 					// would eat the mousedown, so click-to-escape (below) could
 					// never fire. Rename mode is interactive mode (owner ask) —
@@ -2345,10 +2353,27 @@ export function Chat({
 							    mousedown handler. */}
 							<div className="min-w-4 flex-1 max-md:hidden" aria-hidden="true" />
 						</>
+					) : mobile ? (
+						<>
+							<button type="button" data-testid="phone-back"
+								onClick={() => {
+									if (phoneScreen){
+										phoneScreen.close();
+									} else if (takeMobileBackEntry("/")){
+										router.replace("/");
+									} else {
+										router.push("/");
+									}
+								}}
+								className="lh-no-drag flex h-11 w-24 shrink-0 items-center gap-0.5 rounded-md font-prose text-[17px] text-[var(--lh-accent)] active:bg-accent">
+								<ChevronLeftIcon aria-hidden="true" className="size-5 shrink-0" />{phoneScreen?.back ?? "Home"}
+							</button>
+							<div data-plugin-chrome-title className="min-w-0 flex-1 truncate text-center font-prose text-[17px] font-semibold">{phoneScreen?.label ?? titleText}</div>
+						</>
 					) : (
 					<>
 						<Hint
-							// F2 renames (registry) — surfaced on the hover.
+// F2 renames (registry) — surfaced on the hover.
 							label="Rename session"
 							action="rename-session"
 							side="bottom"
@@ -2372,7 +2397,7 @@ export function Chat({
 					)}
 					{/* The plan chip gives access to the full-DAG popup at every width;
 					    the marginalia is the wide-screen glance view. */}
-					{planTree && (
+					{!mobile && planTree && (
 						<Hint label={planShown ? "Close the plan" : "Open the full plan"} side="bottom">
 							<button
 								type="button"
@@ -2395,7 +2420,7 @@ export function Chat({
 							</button>
 						</Hint>
 					)}
-					{shape === "teaching" && (
+					{!mobile && shape === "teaching" && (
 						<Hint label="Open session structure" side="bottom">
 							<button ref={structureButtonRef} type="button" data-testid="session-structure-chip" aria-label="Session structure" aria-expanded={structurePanel.shown}
 								disabled={!surfaceTarget} onClick={event => structurePanel.open(event.currentTarget)}
@@ -2406,18 +2431,26 @@ export function Chat({
 							</button>
 						</Hint>
 					)}
-					<TopBarRecordingSign />
+					{!mobile && <TopBarRecordingSign />}
 					{/* The extraction ring (owner-locked redesign, 2026-09-24): fills
 					    with uncovered vs the chunk threshold, pulses while a run is in
 					    flight, vanishes when the graph is off. Click → the exact
 					    numbers. A session without a record has no coverage ring. */}
 					{!mobile && hasRecord && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
 					{!mobile && <SessionKindTag kind={kind} initialAppearance={initialKindAppearance} />}
-					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
-					{mobile && <MobileActionsMenu onRename={() => { setTitleDraft(titleText); setRenaming(true); }} onRead={() => setReading(true)}>
+					{!mobile && <PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />}
+					{mobile && <div className="flex w-24 shrink-0 items-center justify-end">
+					<TopBarRecordingSign />
+					<MobileActionsMenu title={titleText} onRename={() => { setTitleDraft(titleText); setRenaming(true); }} onRead={() => { phoneScreen?.close(); setReading(true); }} onFind={phoneScreen?.close}
+						onOpenPlan={planTree ? openPlan : undefined}
+						onOpenStructure={shape === "teaching" && surfaceTarget ? opener => { structurePanel.open(opener); } : undefined}
+						pluginTiles={close => <PluginSessionSheetActions readContext={actionContext} captureContext={captureActionContext} close={close} tileClass={PHONE_TILE} />}
+						modelLabel={selectedModel && prettyModel(selectedModel, true)}
+						usage={<SessionUsageSummary turns={turns} contextTokens={contextTokens} cliContextWindow={cliContextWindowOf(nativeMessages)} pricing={pricing} model={selectedModel} />}>
 						{hasRecord && <CoverageRing chatId={chatId} refreshKey={coverageTick} inline />}
 						<SessionKindTag kind={kind} initialAppearance={initialKindAppearance} />
-					</MobileActionsMenu>}
+					</MobileActionsMenu>
+					</div>}
 				</TopBar>
 
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
@@ -2457,6 +2490,7 @@ export function Chat({
 				    fold) and NEVER overlaps the composer. */}
 				<DockOverlay
 					statsPortalHostRef={sessionFindScopeRef}
+				onPhoneScreen={setPhoneScreen}
 					viewReader={inputViewReader}
 					viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
 					pending={pending}
@@ -2515,7 +2549,7 @@ export function Chat({
 					cliContextWindow={cliContextWindowOf(nativeMessages)}
 					pricing={pricing}
 					onReserve={reportDockReserve}
-					dictationSlot={<DictationBar dictation={dictation} disabled={pluginOwnsDock && (pluginDismissOnly || !pluginMicAvailable)} />}
+					dictationSlot={<DictationBar compact={mobile} dictation={dictation} disabled={pluginOwnsDock && (pluginDismissOnly || !pluginMicAvailable)} />}
 					dictationNotice={<DictationNotice {...dictation} />}
 					dictationCancel={dictation.cancel}
 					queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
@@ -2560,7 +2594,7 @@ export function Chat({
 							// applies.
 							nextProblem={nextReady}
 							onNext={sendNext}
-							placeholder={nextReady ? "Ask anything, or press Enter for the next one." : shape === "free" ? "Ask anything…" : undefined}
+							placeholder={nextReady && !mobile ? "Ask anything, or press Enter for the next one." : nextReady || shape === "free" ? "Ask anything…" : mobile ? "Ask, answer, or steer…" : undefined}
 						/>
 					)}
 					onSubmitAnswer={(output) => {
@@ -2824,7 +2858,7 @@ function TranscriptElementReporter({ onElement }: { onElement: (element: HTMLEle
 
 /** Host-only composition/test seam; never part of the plugin SDK. */
 export function DockOverlay({
-	viewReader, viewTargets, unavailableOccurrence, statsPortalHostRef,
+	viewReader, viewTargets, unavailableOccurrence, statsPortalHostRef, onPhoneScreen,
 	pending,
 	onPrepareBuiltin, onBuiltinPendingInput, onPrepareThinking, pendingThinkingInput, onPreparePluginQuestion, preparing, preparationStatus,
 	answerImageDraft, practiceDraftKey,
@@ -2862,6 +2896,8 @@ export function DockOverlay({
 	unavailableOccurrence?: import("@/src/core").PluginSubmissionOccurrence;
 	/** The local session body, outside the transcript's clipping container. */
 	statsPortalHostRef?: React.RefObject<HTMLElement | null>;
+	/** Phones: the question or problem that covers the lesson, or null. */
+	onPhoneScreen?: (screen: PhoneScreen | null) => void;
 	pending: ReturnType<typeof pendingQuestionOf>;
 	onPrepareBuiltin: PrepareBuiltinSubmission;
 	answerImageDraft?: ClipboardImageDraft;
@@ -2957,12 +2993,12 @@ export function DockOverlay({
 			setReplyOverride(false);
 		}
 	}, [isAtBottom]);
-	const dockCompacted = scrolledUp && !isAtBottom && !dockFocused && !replyOverride && !dictationActive && reconciliation !== "failed";
-	const dockCompactedRef = useRef(dockCompacted);
-	dockCompactedRef.current = dockCompacted;
+	const mobile = useIsMobile();
+	const ownsDock = !!pending || !!pluginQuestion || unreadablePlugin || !!practice;
+	const dockCompacted = !(mobile && ownsDock) && scrolledUp && !isAtBottom && !dockFocused && !replyOverride && !dictationActive && reconciliation !== "failed";
 	// Teach-phase mount (session reload with a pending check): the dock starts
 	// as the collapsed invitation too — the check must not pop open on reload.
-	const [expanded, setExpanded] = useState(!requiresReveal);
+	const [dockExpanded, setExpanded] = useState(!requiresReveal);
 	// Reveal state (W5): false until the learner clicks the invitation. While
 	// false, the scroll machine must NOT auto-expand at the bottom — the
 	// learner reads the teaching first and opens the check when ready. Once
@@ -2972,7 +3008,66 @@ export function DockOverlay({
 
 	const pendingId = pluginQuestion ? pluginQuestionOccurrenceKey(pluginQuestion.occurrence) : unreadablePlugin ? "unreadable-plugin-question" : pending?.key ?? null;
 	const readingInputRef = useRef<HTMLDivElement>(null);
-	const ownsDock = !!pending || !!pluginQuestion || unreadablePlugin || !!practice;
+	const mode = pluginQuestion ? `plugin-question:${pendingId}` : unreadablePlugin ? "unreadable-plugin-question" : pending
+		? `question:${pending.key}`
+		: practice
+			? `practice:${pluginPractice?.snapshot.problemId ?? practiceDraftKey ?? practice.toolCallId}`
+			: "chat";
+	// PHONES have no room for a question beside the lesson. It waits as one
+	// button under the lesson and covers the screen only when tapped, so a
+	// new question never hides the feedback on the last one. Scrolling
+	// neither opens nor folds it.
+	const [openedMode, setOpenedMode] = useState<string | null>(null);
+	// A tablet's keyboard can shrink a wide page into the phone layout.
+	// Keep the form someone is writing in open. Focus tells this apart from
+	// the first paint, which is always wide.
+	const [wasMobile, setWasMobile] = useState(mobile);
+	if (mobile !== wasMobile){
+		setWasMobile(mobile);
+		if (mobile && ownsDock && dockExpanded && dockFocused){
+			setOpenedMode(mode);
+		}
+	}
+	const phoneOwned = mobile && ownsDock && !unreadablePlugin;
+	const phoneScreen = phoneOwned && openedMode === mode;
+	const expanded = phoneOwned ? phoneScreen : dockExpanded;
+	// Back in the lesson, dictation belongs to the reading field again.
+	const readingClaim = revealPending || (requiresReveal && phoneOwned && !phoneScreen);
+	const phoneOwnedRef = useRef(phoneOwned);
+	phoneOwnedRef.current = phoneOwned;
+	// Neither state shows the dock's resting height under the lesson.
+	const reserveHeld = dockCompacted || phoneScreen;
+	const reserveHeldRef = useRef(reserveHeld);
+	reserveHeldRef.current = reserveHeld;
+	const closePhoneScreen = useCallback(() => setOpenedMode(null), []);
+	useMobileBackDismiss(phoneScreen, closePhoneScreen);
+	const phoneLabel = pluginQuestion ? (pluginQuestion.input.type === "predict" ? "Prediction" : pluginQuestion.label)
+		: pending ? questionCardLabel(pending.tool, toolQuestionKind(pending.tool), normalizeQuizType((pending.input as { type?: unknown } | null)?.type))
+			: "Problem";
+	const phoneBack = pending || pluginQuestion ? "Lesson" : "Session";
+	useLayoutEffect(() => {
+		onPhoneScreen?.(phoneScreen ? { label: phoneLabel, back: phoneBack, close: closePhoneScreen } : null);
+	}, [onPhoneScreen, phoneScreen, phoneLabel, phoneBack, closePhoneScreen]);
+	useLayoutEffect(() => () => onPhoneScreen?.(null), [onPhoneScreen]);
+	// The covered lesson is out of reach of focus and screen readers too.
+	useLayoutEffect(() => {
+		const transcript = scrollRef.current;
+		if (!phoneScreen || !transcript){
+			return;
+		}
+		transcript.inert = true;
+		return () => { transcript.inert = false; };
+	}, [phoneScreen, scrollRef]);
+	const returnToLesson = useCallback(() => {
+		setOpenedMode(null);
+		// The answer lands at the end of the lesson. Wait for it to be there.
+		requestAnimationFrame(() => { void scrollToBottom(); });
+	}, [scrollToBottom]);
+	useEffect(() => {
+		if (openedMode !== null && openedMode !== mode){
+			returnToLesson();
+		}
+	}, [openedMode, mode, returnToLesson]);
 	const initialPendingRef = useRef(pendingId);
 	// Stable reader objects with `changed` from the start (React's development
 	// server renderer seals useRef objects, so assigning `changed` onto refs
@@ -3043,11 +3138,6 @@ export function DockOverlay({
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
-	const mode = pluginQuestion ? `plugin-question:${pendingId}` : unreadablePlugin ? "unreadable-plugin-question" : pending
-		? `question:${pending.key}`
-		: practice
-			? `practice:${pluginPractice?.snapshot.problemId ?? practiceDraftKey ?? practice.toolCallId}`
-			: "chat";
 
 	useLayoutEffect(() => {
 		if (!viewReader || !viewTargets) return;
@@ -3127,7 +3217,7 @@ export function DockOverlay({
 	// Native questions solve their own layout; a plugin editor can instead
 	// offer one content-width hint. Neither path takes typing state as an input.
 	const { appearance } = useAppearance();
-	const adaptive = appearance.adaptiveQuestions && !!pending && !pluginQuestion && !unreadablePlugin;
+	const adaptive = !mobile && appearance.adaptiveQuestions && !!pending && !pluginQuestion && !unreadablePlugin;
 	const { snapshot: plugins } = usePlugins();
 	const questionSource = pluginQuestion && pluginDraft ? pluginQuestion : undefined;
 	const problemSource = !questionSource && !unreadablePlugin && !pending ? pluginPractice?.snapshot : undefined;
@@ -3144,7 +3234,7 @@ export function DockOverlay({
 			? (previous?.owner === widthOwner ? null : previous)
 			: { owner: widthOwner, width });
 	}, [widthOwner]);
-	const widthPreference = { adapt: appearance.adaptiveQuestions, report: reportPluginWidth };
+	const widthPreference = { adapt: !mobile && appearance.adaptiveQuestions, report: reportPluginWidth };
 	// Cap optional widening. A compact dock already fills the available
 	// block, and its real padding determines the solver's content width.
 	const containerMax = dockContainerMax(blockW, rem, appearance.transcriptMaxWidth);
@@ -3183,12 +3273,14 @@ export function DockOverlay({
 		previousOwner.current = ownsDock;
 	}, [ownsDock]);
 	const offer = useCallback((blockH: number) => {
-		if (dockCompactedRef.current) {
+		if (reserveHeldRef.current) {
 			return;
 		}
 		const next = blockH + GRADIENT_H;
 		const prev = reserveRef.current;
-		if (next <= prev + 0.5 && pendingRef.current) return;
+		// A phone's waiting question is one button: give back what the open
+		// form had reserved, or the lesson ends in a blank screen.
+		if (next <= prev + 0.5 && pendingRef.current && !phoneOwnedRef.current) return;
 		const scroll = measuringExit.current && next < prev ? scrollRef.current : null;
 		const exitFloor = scroll && scroll.scrollTop > 0 ? Math.ceil(scroll.scrollTop + scroll.clientHeight) : undefined;
 		measuringExit.current = false;
@@ -3233,7 +3325,7 @@ export function DockOverlay({
 		scrollRef, blockRef, viewportRef, bodyRef, shellRef, contentRef,
 		// The two-column row replaces the question scroll area as the
 		// height-variable region: reconnect the observers when it swaps.
-		expanded, enabled: ownsDock, mode: `${mode}:${questionLayout?.kind ?? "default"}`, onScrollbarInset: reportScrollbarInset, onHeight: offerSettled,
+		expanded, enabled: ownsDock && !phoneScreen, mode: `${mode}:${questionLayout?.kind ?? "default"}`, onScrollbarInset: reportScrollbarInset, onHeight: offerSettled,
 		onLayout: retargetOpening,
 	});
 
@@ -3298,10 +3390,17 @@ export function DockOverlay({
 			expandIntentRef.current = false;
 		});
 	};
+	const expandDock = () => {
+		setExpanded(true);
+		if (phoneOwned){
+			setOpenedMode(mode);
+			return; // the lesson keeps its place underneath
+		}
+		void suppressFoldDuringReveal();
+	};
 	const expandAndReveal = () => {
 		setRevealed(true); // the teach-check invitation was accepted (W5)
-		setExpanded(true);
-		void suppressFoldDuringReveal();
+		expandDock();
 	};
 	const expandAndRevealRef = useRef(expandAndReveal);
 	expandAndRevealRef.current = expandAndReveal;
@@ -3340,7 +3439,7 @@ export function DockOverlay({
 				setScrolledUp(false);
 				setReplyOverride(false);
 			}
-			if (!pendingRef.current) {
+			if (!pendingRef.current || phoneOwnedRef.current) {
 				return;
 			}
 			if (expandedRef.current) {
@@ -3368,12 +3467,12 @@ export function DockOverlay({
 		const b = blockRef.current;
 		if (b) offer(b.getBoundingClientRect().height);
 	};
-	const wasCompactedRef = useRef(false);
+	const wasHeldRef = useRef(false);
 	useIsoLayoutEffect(() => {
-		if (wasCompactedRef.current && !dockCompacted) {
+		if (wasHeldRef.current && !reserveHeld) {
 			measureBlock();
 		}
-		wasCompactedRef.current = dockCompacted;
+		wasHeldRef.current = reserveHeld;
 	});
 
 	// The opening variant of a session appears instantly — the fade/rise is
@@ -3401,7 +3500,7 @@ export function DockOverlay({
 	// never animates; the fold/unfold morphs like teaching always has.
 	useIsoLayoutEffect(() => {
 		const el = shellRef.current;
-		if (!el) return;
+		if (!el || mobile) return;
 		// The private controller owns only this shell's height animation. Late
 		// child layout can retarget an opening over its remaining original time;
 		// closing and ordinary typing retain their existing behavior.
@@ -3411,7 +3510,7 @@ export function DockOverlay({
 	// measured its natural target at the final width; same duration/easing.
 	useIsoLayoutEffect(() => {
 		const el = dockRef.current;
-		if (el) widthMorphRef.current?.layout(el, adaptedW ?? DOCK_W, measureBlock);
+		if (el && !mobile) widthMorphRef.current?.layout(el, adaptedW ?? DOCK_W, measureBlock);
 	});
 
 	const compactLabel = revealPending
@@ -3422,10 +3521,27 @@ export function DockOverlay({
 				? "Current problem"
 				: "Jump to latest";
 
+	const phoneBar = phoneOwned && !phoneScreen;
+	const fill = phoneScreen ? "" : undefined;
+	const statsBar = (
+		<StatsBar
+			portalHostRef={statsPortalHostRef}
+			turns={turns}
+			contextTokens={contextTokens}
+			cliContextWindow={cliContextWindow}
+			pricing={pricing}
+			dictationSlot={mobile ? undefined : dictationSlot}
+			chatId={chatId}
+			onModelChange={onModelChange}
+		/>
+	);
+
 	return (
-		<div className="lh-chat-dock-overlay pointer-events-none absolute bottom-0" style={{ "--lh-dock-scrollbar-inset": `${sbInset}px` } as CSSProperties}>
+		<PhoneMicContext.Provider value={mobile ? dictationSlot : null}>
+		<div data-dock-screen={fill} className="lh-chat-dock-overlay pointer-events-none absolute bottom-0" style={{ "--lh-dock-scrollbar-inset": `${sbInset}px` } as CSSProperties}>
 			<div
 				ref={blockRef}
+				data-dock-fill={fill}
 				onFocusCapture={() => setDockFocused(true)}
 				onBlurCapture={(e) => {
 					if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
@@ -3440,13 +3556,14 @@ export function DockOverlay({
 				<div
 					data-dictation-scope=""
 					ref={dockRef}
+					data-dock-fill={fill}
 					data-dock-width={adaptedW ?? undefined}
 					aria-hidden={dockCompacted || undefined}
 					className={dockCompacted ? "pointer-events-none h-0 overflow-hidden opacity-0" : DOCK}
 					style={!dockCompacted && adaptedW ? { maxWidth: adaptedW } : undefined}
 				>
-					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
-					<div ref={bodyRef}>
+					<div ref={viewportRef} data-dock-fill={fill} data-dock-viewport="" className="pointer-events-auto">
+					<div ref={bodyRef} data-dock-fill={fill}>
 					{dictationNotice}
 					{setupCta}
 					{reconciliation === "failed" && <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Could not sync the saved session. <Button type="button" variant="ghost" onClick={onRetrySync}>Retry syncing</Button></div>}
@@ -3475,20 +3592,30 @@ export function DockOverlay({
 										}
 									: undefined
 							}
-							claim={revealPending}
+							claim={readingClaim}
 						/>
 					)}
-					<div ref={shellRef} data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
+					{/* On a phone the waiting question is one row: two tools and
+					    the button that opens it. Elsewhere this box adds nothing. */}
+					<div data-testid={phoneBar ? "phone-lesson-bar" : undefined} data-dock-fill={fill} className={phoneBar ? "pointer-events-auto flex items-stretch gap-2" : "contents"}>
+					{phoneBar && <AskSideQuestionButton />}
+					{phoneBar && (pending || pluginQuestion) && requiresReveal && (
+						<button type="button" aria-label="Thinking while reading" data-testid="phone-reading-thinking" onClick={() => readingInputRef.current?.focus()} className={PHONE_SQUARE}>
+							<PencilLineIcon aria-hidden="true" className="size-5" />
+						</button>
+					)}
+					<div ref={shellRef} data-dock-fill={fill} data-attachment-composer="" className={cn("pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg", phoneBar && "min-w-0 flex-1 rounded-[14px] border-0 bg-transparent")}>
 						{preparationStatus}
 						{/* Include descendant margins (notably practice thinking's
 						    bottom margin) in the natural content measurement. */}
 						<div
 							ref={contentRef}
+							data-dock-fill={fill}
 							key={mode}
 							className={mode === initialModeRef.current ? "flow-root" : "flow-root dock-variant"}
 						>
 							{pluginQuestion && pluginDraft ? (
-								<PluginQuestionDockContent viewReader={customViewReader} widthPreference={widthPreference} registration={questionRegistration} snapshot={pluginQuestion} chatId={chatId} draft={pluginDraft} expanded={expanded} reveal={revealPending} onExpand={expandAndReveal} ready={pluginReady} available={pluginAvailable} dismissOnly={pluginDismissOnly} readOnly={pluginReadOnly} reconciliation={reconciliation} readingRef={readingInputRef} onMicAvailable={onPluginMicAvailable} send={onPluginSend} dismiss={onPluginDismiss} prepareSubmission={onPreparePluginQuestion} />
+								<PluginQuestionDockContent viewReader={customViewReader} widthPreference={widthPreference} registration={questionRegistration} snapshot={pluginQuestion} chatId={chatId} draft={pluginDraft} expanded={expanded} reveal={revealPending} readingClaim={readingClaim} onExpand={expandAndReveal} ready={pluginReady} available={pluginAvailable} dismissOnly={pluginDismissOnly} readOnly={pluginReadOnly} reconciliation={reconciliation} readingRef={readingInputRef} onMicAvailable={onPluginMicAvailable} send={onPluginSend} dismiss={onPluginDismiss} prepareSubmission={onPreparePluginQuestion} />
 							) : unreadablePlugin ? (
 								<div className="px-4 py-3">
 									{reconciliation === "syncing" && <p role="status" className="text-sm text-muted-foreground">Preparing question…</p>}
@@ -3513,23 +3640,21 @@ export function DockOverlay({
 									onSaveDraft={onSaveQuestionDraft}
 									workingRef={workingRef}
 									onEscape={dictationCancel}
-									dictationClaim={!revealPending}
+									dictationClaim={!readingClaim}
 									compactionRunning={compactionRunning}
 									layoutRequest={layoutRequest}
 									onLayout={setQuestionLayout}
 								/>
 							) : pluginPractice ? (
-								<PluginProblemDockContent {...pluginPractice} viewReader={customViewReader} widthPreference={widthPreference} registration={problemRegistration} expanded={expanded} onExpand={() => { setExpanded(true); void suppressFoldDuringReveal(); }} />
+								<PluginProblemDockContent {...pluginPractice} viewReader={customViewReader} widthPreference={widthPreference} registration={problemRegistration} expanded={expanded} onExpand={expandDock} onSubmitted={phoneScreen ? returnToLesson : undefined} />
 							) : practice ? (
 								<PracticeDock
 									viewReader={practiceViewReader}
 									problemCallId={practice.toolCallId}
 									input={practice.input as { statement: string }}
 									expanded={expanded}
-									onExpand={() => {
-										setExpanded(true);
-										void suppressFoldDuringReveal();
-									}}
+									onExpand={expandDock}
+									onSubmitted={phoneScreen ? returnToLesson : undefined}
 									onSubmit={onSubmitThinking}
 									onPrepareSubmission={onPrepareThinking}
 									hasPendingInput={pendingThinkingInput}
@@ -3544,19 +3669,11 @@ export function DockOverlay({
 					</div>
 					</div>
 					</div>
+					</div>
 					{/* The stats row: beneath the composer/question shell, not
 					    flush to the screen bottom — static height, outside the
 					    morphing shell so it never joins a height animation. */}
-					<StatsBar
-						portalHostRef={statsPortalHostRef}
-						turns={turns}
-						contextTokens={contextTokens}
-						cliContextWindow={cliContextWindow}
-						pricing={pricing}
-						dictationSlot={dictationSlot}
-						chatId={chatId}
-						onModelChange={onModelChange}
-					/>
+					{!mobile && statsBar}
 					{/* The scroll-down disc (moved here from the Conversation,
 					    owner refinement round 2026-09-24): anchored to the BLOCK's
 					    top edge — above the composer shell AND the stats row, in
@@ -3568,8 +3685,11 @@ export function DockOverlay({
 					    overlay is none by default. The isAtBottom/scrollToBottom
 					    context still reaches it — DockOverlay is a Conversation
 					    child. */}
-					{!dockCompacted && <ConversationScrollButton className="pointer-events-auto bottom-full mb-2" />}
+					{!reserveHeld && <ConversationScrollButton className="pointer-events-auto bottom-full mb-2" />}
 				</div>
+				{/* Phones reach the model, thinking level and usage from "⋯".
+				    The bar stays mounted out of sight: it owns those menus. */}
+				{mobile && <div className="sr-only">{statsBar}</div>}
 				{dockCompacted && (
 					<div
 						data-testid="dock-compact-pill"
@@ -3660,8 +3780,9 @@ export function DockOverlay({
 						{plan}
 					</button>
 </Hint>
-				)}
-			</div>
+			)}
 		</div>
-	);
+	</div>
+	</PhoneMicContext.Provider>
+);
 }

@@ -333,6 +333,8 @@ export interface ChatSummary {
 	pendingQuestion: boolean;
 	/** A practice problem is posed but not concluded. False on teaching sessions. */
 	pendingProblem: boolean;
+	/** The start of the waiting question or problem, without its code blocks. */
+	pendingPrompt?: string;
 	/** The saved plugin binding explicitly selects no record; omitted for older or record-bound sessions. */
 	hasRecord?: false;
 	/** Saved per-session model/thinking choices included in the list payload. */

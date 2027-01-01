@@ -1691,6 +1691,268 @@ header.lh-wco-gutter div:has(> [data-testid="recording-sign"]) {
 }
 
 @media (width < 48rem), (width < 64rem) and (height <= 30rem) {
+	/* Phones read at their own size (lib/phone-text-size.ts). !important
+	   beats Appearance's inline size on the same element. */
+	:root {
+		--lh-prose-size: var(--lh-phone-prose-size, 18px) !important;
+		--lh-prose-leading: 1.6;
+	}
+	[data-session-surface] .lh-transcript-column {
+		padding-inline: 1.25rem;
+	}
+	[data-session-surface] .lh-prose :is(h1, h2) {
+		font-size: 1.28em;
+		line-height: 1.3;
+	}
+	/* Tables read down the page: one card, one block per row, the first
+	   cell as its title. data-lh-column comes from MarkdownTable. */
+	[data-session-surface] [data-streamdown="table"] {
+		display: block;
+		width: 100%;
+		overflow: hidden;
+		border-radius: 14px;
+		background: var(--card);
+	}
+	[data-session-surface] [data-streamdown="table"] :is(tbody, tr, td) {
+		display: block;
+		width: auto;
+		min-width: 0;
+		/* Column alignment arrives as an inline style. */
+		text-align: start !important;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	[data-session-surface] [data-streamdown="table"] thead {
+		position: absolute;
+		clip-path: inset(50%);
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+	}
+	[data-session-surface] [data-streamdown="table"] tbody tr {
+		padding: 12px 14px;
+	}
+	[data-session-surface] [data-streamdown="table"] tbody tr:last-child {
+		border-bottom: 0;
+	}
+	[data-session-surface] [data-streamdown="table"] td {
+		padding: 0;
+		border-left: 0;
+	}
+	[data-session-surface] [data-streamdown="table"] td:first-child {
+		font-weight: 600;
+	}
+	[data-session-surface] [data-streamdown="table"] td + td {
+		margin-top: 0.25rem;
+	}
+	[data-session-surface] [data-streamdown="table"] td[data-lh-column]::before {
+		content: attr(data-lh-column);
+		display: block;
+		font-size: 0.83em;
+		color: var(--muted-foreground);
+	}
+}
+
+@media (width < 48rem), (width < 64rem) and (height <= 30rem) {
+	/* Long code lines wrap under their own number, one step in. A wrapped
+	   part has no number, so it never reads as a new line. */
+	[data-code-wrap] pre {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		tab-size: 2;
+	}
+	[data-code-wrap] pre > code[class*="counter-reset"] > span {
+		--lh-code-hang: calc(2rem + 2ch);
+		padding-inline-start: var(--lh-code-hang);
+		text-indent: calc(-1 * var(--lh-code-hang));
+	}
+	[data-code-wrap] pre > code[class*="counter-reset"] > span::before {
+		width: 1.5rem;
+		margin-inline-end: 0.5rem;
+		text-indent: 0;
+	}
+	[data-testid="answered-card"] {
+		font-family: var(--font-prose);
+		font-size: var(--lh-prose-size);
+	}
+	[data-testid="answered-card"] .lh-prose {
+		font-size: inherit;
+	}
+	[data-testid="answered-card"] [data-answered-option-label] {
+		--lh-prose-size: 17px;
+		font-size: 17px;
+		line-height: 1.4;
+	}
+	/* Its anchor, the stats bar, is out of sight on phones. */
+	.lh-stats-detail {
+		--lh-stats-detail-width: calc(100vw - 1.5rem);
+		bottom: calc(4.5rem + env(safe-area-inset-bottom));
+		left: 0.75rem;
+		font-size: 15px;
+	}
+	[data-testid="answered-card"] button[aria-expanded] {
+		min-height: 2.75rem;
+		font-size: 16px;
+	}
+	[data-lh-menu][data-testid="mobile-actions-menu"] button {
+		min-height: 2.875rem;
+	}
+	[data-answer-brief] [data-answer-prompt] :is([data-testid="md-code"], [data-testid="md-table"]) {
+		display: none;
+	}
+	[data-answer-brief] [data-answered-option-label] {
+		color: var(--foreground);
+	}
+}
+
+@media (width < 48rem), (width < 64rem) and (height <= 30rem) {
+	/* A question or problem covering the lesson (DockOverlay). Every box
+	   from the overlay to the form passes the full height down. */
+	.lh-chat-dock-overlay[data-dock-screen] {
+		inset: 0;
+		display: flex;
+		flex-direction: column;
+		background: var(--background);
+	}
+	[data-dock-screen] [data-dock-fill] {
+		display: flex;
+		flex: 1 1 0%;
+		flex-direction: column;
+		min-height: 0;
+		max-width: none;
+		max-height: none;
+		padding: 0;
+	}
+	[data-dock-screen] > [data-dock-fill] {
+		padding-bottom: env(safe-area-inset-bottom);
+	}
+	[data-dock-screen] [data-attachment-composer] {
+		border: 0;
+		border-radius: 0;
+		background: transparent;
+		box-shadow: none;
+	}
+	[data-dock-screen] [data-testid="reading-thinking-field"] {
+		display: none;
+	}
+	[data-dock-screen] [data-dock-scroll-area] {
+		flex: 1 1 0%;
+		min-height: 0;
+		max-height: none;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding: 1rem 1.25rem;
+	}
+	[data-dock-screen] [data-question-part] {
+		--lh-prose-size: 19px;
+		--lh-prose-leading: 1.45;
+		font-family: var(--font-prose);
+		font-size: 19px;
+		line-height: 1.45;
+	}
+	[data-dock-screen] [data-question-part] .font-medium {
+		font-weight: 600;
+	}
+	[data-dock-screen] [data-question-part] [data-testid="md-code"] {
+		font-weight: 400;
+	}
+	[data-dock-screen] [data-question-options] {
+		--lh-prose-size: 17px;
+		--lh-prose-leading: 1.4;
+	}
+	[data-dock-screen] [data-kbdrow] {
+		min-height: 48px;
+		padding: 9px 12px;
+		border-radius: 12px;
+		font-family: var(--font-prose);
+		font-size: 17px;
+		line-height: 1.4;
+	}
+	[data-dock-screen] [data-kbdrow] > span:first-child {
+		width: 26px;
+		height: 26px;
+	}
+	[data-dock-screen] [data-kbdrow] [data-option-letter] {
+		font-size: 14px;
+	}
+	[data-dock-screen] [data-kbdrow]:is([aria-checked="true"], [aria-pressed="true"]) {
+		border-color: var(--lh-accent);
+		background: color-mix(in oklab, var(--lh-accent) 16%, transparent);
+	}
+	[data-dock-screen] [data-kbdrow]:is([aria-checked="true"], [aria-pressed="true"]) > span:first-child {
+		border-color: var(--lh-accent);
+		background: var(--lh-accent);
+		color: var(--background);
+	}
+	/* Nothing to copy while answering: give the space to the code. */
+	[data-dock-screen] :is([data-testid="md-code"], [data-testid="md-table"]) {
+		margin-bottom: 0.75rem !important;
+	}
+	[data-dock-screen] [data-testid="md-copy"] {
+		display: none;
+	}
+	[data-dock-screen] [data-streamdown="code-block-body"] {
+		padding: 10px 14px;
+		font-size: 14.5px;
+		line-height: 1.5;
+	}
+
+	/* The problem takes what it needs, up to half; the workspace the rest. */
+	[data-dock-screen] [data-practice-statement] {
+		flex: 0 1 auto;
+		max-height: 50%;
+	}
+	[data-dock-screen] [data-practice-statement] .lh-prose {
+		font-size: var(--lh-prose-size);
+	}
+	[data-dock-screen] [data-testid="practice-thinking-field"] {
+		display: flex;
+		flex: 1 1 0%;
+		flex-direction: column;
+		min-height: 6rem;
+		margin: 10px 12px;
+		border-radius: 14px;
+		background: var(--card);
+	}
+	[data-dock-screen] [data-testid="practice-thinking-field"] [data-file-path-input] {
+		flex: 1 1 0%;
+		min-height: 0;
+		max-height: none;
+		overflow-y: auto;
+		padding: 6px 12px 12px;
+		font-size: 17px;
+		line-height: 1.5;
+	}
+	/* A short screen, or a plugin's own editor, can need more than the
+	   height there is. The form then scrolls, so Submit stays reachable. */
+	[data-dock-screen] :is([data-testid="practice-dock"] > [data-dock-fill], [data-testid="question-dock"]) {
+		overflow-y: auto;
+	}
+	[data-dock-screen] [data-testid="question-dock"] > [data-dock-scroll-area] {
+		min-height: 6rem;
+	}
+	[data-dock-screen] [data-dock-custom] :is([data-practice-statement], [data-testid="practice-thinking-field"]) {
+		flex: none;
+		max-height: none;
+	}
+
+	/* With the keyboard up, the header and all but one line of the problem
+	   give their space to the writing. */
+	[data-lh-keyboard] [data-phone-screen] [data-lh-panel="main"] > header.lh-wco-gutter {
+		display: none;
+	}
+	[data-lh-keyboard] [data-dock-screen] [data-testid="practice-statement-toggle"] {
+		display: flex;
+	}
+	[data-lh-keyboard] [data-dock-screen] [data-practice-statement=""] {
+		display: none;
+	}
+	[data-lh-keyboard] [data-dock-screen] > [data-dock-fill] {
+		padding-bottom: 0;
+	}
+}
+
+@media (width < 48rem), (width < 64rem) and (height <= 30rem) {
 	/* Put the controls on their own line. A zero-height message jump stays
 	   zero-height unless it actually hosts a side question. */
 	.lh-chat-session-layout {
@@ -1731,9 +1993,14 @@ header.lh-wco-gutter div:has(> [data-testid="recording-sign"]) {
 	[data-reading-mode] .lh-chat-dock-overlay {
 		visibility: hidden;
 	}
-	/* Keep the copy action out of the first line, even while panning. */
+	/* Keep the copy action off the text, even while panning: it hangs below
+	   the block instead of pushing the first line down. */
 	:is([data-testid="md-code"], [data-testid="md-table"]):has(> span > [data-testid="md-copy"]) {
-		padding-top: 2.75rem;
+		margin-bottom: 2.5rem;
+	}
+	:is([data-testid="md-code"], [data-testid="md-table"]) > span:has(> [data-testid="md-copy"]) {
+		top: 100%;
+		right: 0;
 	}
 	[data-testid="md-copy"] {
 		opacity: 1;

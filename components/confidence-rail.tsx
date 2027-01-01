@@ -100,6 +100,22 @@ export function ConfidenceControl({ label, ariaLabel, title, value, disabled, on
 	</div>;
 }
 
+/** The phone's confidence control: every stop is its own button, because a
+ *  16px slider thumb is too small to place with a finger. */
+export function ConfidenceSegments({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+	return <div role="radiogroup" aria-label="Confidence: the probability your selected answer is correct" data-testid="confidence-segments" className="basis-full">
+		<div aria-hidden="true" className="mb-1.5 font-prose text-[15px] text-muted-foreground">Confidence</div>
+		<div className="grid grid-cols-6 gap-1.5">
+			{CONFIDENCE_STOPS.map(stop => <button key={stop} type="button" role="radio" aria-checked={stop === value} aria-label={`${stop} percent`}
+				onClick={() => onChange(stop)}
+				className={cn("h-11 rounded-[10px] border font-prose text-base tabular-nums transition-colors",
+					stop === value ? "border-[var(--lh-accent)] bg-[color-mix(in_oklab,var(--lh-accent)_22%,transparent)] font-semibold text-foreground" : "border-border bg-card text-muted-foreground active:bg-accent")}>
+				{stop}
+			</button>)}
+		</div>
+	</div>;
+}
+
 export function ConfidenceReadout({ value, className, ...props }: HTMLAttributes<HTMLDivElement> & { value: number }) {
 	return <div {...props} className={cn("flex items-center gap-3", className)}>
 		<ConfidenceRail value={value} className="min-w-0 flex-1" />

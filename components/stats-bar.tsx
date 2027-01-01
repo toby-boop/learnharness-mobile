@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ANTIGRAVITY_PROVIDER, CLAUDE_CODE_PROVIDER, sessionCacheHitRate, subscriptionLabels, subscriptionLabel, type cliContextWindowOf, type SessionPricing, type TurnUsage } from "@/src/core";
 import { formatTokens, formatUsd, planCostLabel, prettyModel } from "@/components/usage-format";
@@ -8,6 +8,7 @@ import { ComposerModelSeed, ModelControl, catalogLimits, composerModelLabel, lon
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 import { useInteractionLayers } from "@/components/interaction-layers";
+import { isShownOnPage } from "@/components/plugin-input-focus";
 import { Hint } from "@/components/ui/hint";
 
 export function formatContextMeasurement(tokens: number | null, limit: number | null): string {
@@ -22,6 +23,29 @@ export function contextLimitForModel(model: string | undefined, limits: Readonly
 	if (!model) return null;
 	if (model.startsWith(`${CLAUDE_CODE_PROVIDER}:`) || model.startsWith(`${ANTIGRAVITY_PROVIDER}:`)) return cliWindow?.model === model ? cliWindow.tokens : null;
 	return limits?.get(model) ?? null;
+}
+
+/** The phone sheet's one-line version of the stats bar's left side. */
+export function SessionUsageSummary({ turns, contextTokens, cliContextWindow, pricing, model }: {
+	turns: TurnUsage[];
+	contextTokens: number | null;
+	cliContextWindow: ReturnType<typeof cliContextWindowOf>;
+	pricing?: SessionPricing;
+	model?: string;
+}) {
+	const { catalog } = useModelCatalog();
+	const limit = contextLimitForModel(model, catalog ? catalogLimits(catalog) : undefined, cliContextWindow);
+	return <span data-testid="mobile-usage" className="ml-auto text-[15px] tabular-nums text-muted-foreground">{formatContextMeasurement(contextTokens, limit)} · {usageCost(turns, pricing).label}</span>;
+}
+
+// Honest cost: show dollars only when at least one turn priced;
+// otherwise "—" (never a fake $0.0000).
+function usageCost(turns: TurnUsage[], pricing?: SessionPricing) {
+	const { cost = 0, unpriced = turns.length, subscription = 0 } = pricing ?? {};
+	const pricedCount = turns.length - unpriced - subscription;
+	const providers = pricing?.subscriptionProviders ?? subscriptionLabels(turns.map((turn) => turn.model));
+	const cliBilled = turns.some((turn) => turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`) || turn.model.startsWith(`${ANTIGRAVITY_PROVIDER}:`));
+	return { providers, unpriced, subscription, label: planCostLabel(pricedCount > 0 ? cost : null, cliBilled ? [...providers, "CLI"] : providers) };
 }
 
 /**
@@ -118,6 +142,16 @@ export function StatsBar({
 	const barRef = useRef<HTMLDivElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
 	const controller = useInteractionLayers();
+	// On phones the bar is out of sight; the session sheet opens its panel.
+	useEffect(() => {
+		const onOpenStats = () => {
+			if (hasStats && (isShownOnPage(barRef.current, controller) || controller?.isPopupOrigin(barRef.current))){
+				setOpen(true);
+			}
+		};
+		window.addEventListener("lh:open-session-stats", onOpenStats);
+		return () => window.removeEventListener("lh:open-session-stats", onOpenStats);
+	}, [hasStats, controller]);
 	const popupLayer = usePopoverDismiss(barRef, open && !!(chatId || turns.length), () => setOpen(false), { layerRootRef: panelRef, insideRef: panelRef });
 	const anchorName = `--lh-stats-${popupLayer.id.replace(/[^a-zA-Z0-9-]/g, "")}`;
 	const portal = open ? (portalHostRef ? portalHostRef.current : controller.getPortalContainer(barRef.current)) : null;
@@ -128,13 +162,7 @@ export function StatsBar({
 	const limit = contextLimitForModel(selectedModel, limits, cliContextWindow);
 	const contextLabel = formatContextMeasurement(contextTokens, limit);
 	const cacheHitRate = useMemo(() => sessionCacheHitRate({ turns }), [turns]);
-	const { cost = 0, unpriced = turns.length, subscription = 0 } = pricing ?? {};
-	// Honest cost: show dollars only when at least one turn priced;
-	// otherwise "—" (never a fake $0.0000).
-	const pricedCount = turns.length - unpriced - subscription;
-	const providers = pricing?.subscriptionProviders ?? subscriptionLabels(turns.map((turn) => turn.model));
-	const cliBilled = turns.some((turn) => turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`) || turn.model.startsWith(`${ANTIGRAVITY_PROVIDER}:`));
-	const costLabel = planCostLabel(pricedCount > 0 ? cost : null, cliBilled ? [...providers, "CLI"] : providers);
+	const { providers, unpriced, subscription, label: costLabel } = usageCost(turns, pricing);
 
 	return (
 		<div className="lh-composer-fit">
