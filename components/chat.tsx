@@ -51,6 +51,7 @@ import { useAppearance } from "@/components/settings/appearance";
 import { dockContainerMax, layoutFontKey, questionCardGeometry, rootRem, type QuestionLayout } from "@/components/question-layout";
 import { QueuedSteersBody, type QueuedSteerLine } from "@/components/queued-steers";
 import { DictationBar, finishDictation, joinDictation, useDictation, type Dictation } from "@/components/dictation";
+import { useDictationActive } from "@/components/dictation-state";
 import { DictationNotice } from "@/components/dictation-notice";
 import { TopBarRecordingSign } from "@/components/recording-sign";
 import { useFieldCycle } from "@/components/field-cycle";
@@ -85,7 +86,7 @@ import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { useSessionPlanOpening } from "./session-plan-opening";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage, type TikzFocus } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowRightIcon, ListTreeIcon, MessageCircleQuestionIcon, ReplyIcon, WaypointsIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowRightIcon, ChevronRightIcon, ListTreeIcon, MessageCircleQuestionIcon, ReplyIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
 import { PluginQuestionDockContent } from "./plugin-question-dock";
@@ -184,8 +185,8 @@ const DOCK = "lh-chat-dock mx-auto w-full max-w-[46rem] px-4";
 // mounted while the question owns the band so widening fades it back.
 const MARGIN_GAP = 16;
 const MARGIN_MIN_W = 220;
-// The dock overlay's gradient band (h-24) — part of the reserved tail.
-const GRADIENT_H = 96;
+// The dock overlay's top clearance — part of the reserved tail.
+const GRADIENT_H = 16;
 // Fold thresholds (owner, scroll round 1, tuned round 3): pixel distance
 // from the bottom — position, not velocity. Leave the bottom → the box
 // folds (visual only); reach it again → it re-opens. 96 (was 64, owner
@@ -2941,11 +2942,24 @@ export function DockOverlay({
 }) {
 	const controller = useOptionalInteractionLayers();
 	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
+	const dictationActive = useDictationActive();
 	// Render-fresh bottom state (flicker round): the arrival block below reads
 	// it DURING RENDER — the same value the after-paint effect used to read a
 	// frame too late. Assigned per render like the other refs below.
 	const atBottomRef = useRef(isAtBottom);
 	atBottomRef.current = isAtBottom;
+	const [scrolledUp, setScrolledUp] = useState(false);
+	const [dockFocused, setDockFocused] = useState(false);
+	const [replyOverride, setReplyOverride] = useState(false);
+	useEffect(() => {
+		if (isAtBottom) {
+			setScrolledUp(false);
+			setReplyOverride(false);
+		}
+	}, [isAtBottom]);
+	const dockCompacted = scrolledUp && !isAtBottom && !dockFocused && !replyOverride && !dictationActive && reconciliation !== "failed";
+	const dockCompactedRef = useRef(dockCompacted);
+	dockCompactedRef.current = dockCompacted;
 	// Teach-phase mount (session reload with a pending check): the dock starts
 	// as the collapsed invitation too — the check must not pop open on reload.
 	const [expanded, setExpanded] = useState(!requiresReveal);
@@ -3169,6 +3183,9 @@ export function DockOverlay({
 		previousOwner.current = ownsDock;
 	}, [ownsDock]);
 	const offer = useCallback((blockH: number) => {
+		if (dockCompactedRef.current) {
+			return;
+		}
 		const next = blockH + GRADIENT_H;
 		const prev = reserveRef.current;
 		if (next <= prev + 0.5 && pendingRef.current) return;
@@ -3304,16 +3321,28 @@ export function DockOverlay({
 		const el = scrollRef.current;
 		if (!el) return;
 		const onScroll = () => {
-			if (!pendingRef.current) return;
 			// Resize mute (owner, resize round): a geometry change re-clamps
 			// scrollTop and the browser emits the clamp as a scroll event —
 			// reading the transient position folded the box to the bar for a
 			// flicker. Real scrolling resumes after the brief mute window.
-			if (Date.now() - geometryAtRef.current < 400) return;
+			if (Date.now() - geometryAtRef.current < 400) {
+				return;
+			}
 			// Growth mute (owner round, 2026-10-05): the transcript growing
 			// under a live turn is not the learner leaving.
-			if (Date.now() - growthAtRef.current < 400) return;
+			if (Date.now() - growthAtRef.current < 400) {
+				return;
+			}
 			const d = el.scrollHeight - el.clientHeight - el.scrollTop;
+			if (d > COLLAPSE_DIST && !expandIntentRef.current && !atBottomRef.current) {
+				setScrolledUp(true);
+			} else if (d < EXPAND_DIST) {
+				setScrolledUp(false);
+				setReplyOverride(false);
+			}
+			if (!pendingRef.current) {
+				return;
+			}
 			if (expandedRef.current) {
 				// INTENT-GATED FOLD (owner ruling, 2026-10-05): distance alone
 				// folded on stick-to-bottom's catch-up transients; a real fold
@@ -3339,6 +3368,13 @@ export function DockOverlay({
 		const b = blockRef.current;
 		if (b) offer(b.getBoundingClientRect().height);
 	};
+	const wasCompactedRef = useRef(false);
+	useIsoLayoutEffect(() => {
+		if (wasCompactedRef.current && !dockCompacted) {
+			measureBlock();
+		}
+		wasCompactedRef.current = dockCompacted;
+	});
 
 	// The opening variant of a session appears instantly — the fade/rise is
 	// reserved for mid-session transitions.
@@ -3378,11 +3414,37 @@ export function DockOverlay({
 		if (el) widthMorphRef.current?.layout(el, adaptedW ?? DOCK_W, measureBlock);
 	});
 
+	const compactLabel = revealPending
+		? "Check your understanding"
+		: (pending || pluginQuestion || unreadablePlugin)
+			? "Current question"
+			: (practice || pluginPractice)
+				? "Current problem"
+				: "Jump to latest";
+
 	return (
 		<div className="lh-chat-dock-overlay pointer-events-none absolute bottom-0" style={{ "--lh-dock-scrollbar-inset": `${sbInset}px` } as CSSProperties}>
-			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
-			<div ref={blockRef} className="relative bg-background pb-5 max-md:pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-				<div data-dictation-scope="" ref={dockRef} data-dock-width={adaptedW ?? undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
+			<div
+				ref={blockRef}
+				onFocusCapture={() => setDockFocused(true)}
+				onBlurCapture={(e) => {
+					if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+						setDockFocused(false);
+						if (dockRef.current?.contains(e.target as Node)) {
+							setReplyOverride(false);
+						}
+					}
+				}}
+				className="relative pb-2.5 max-md:pb-[calc(0.625rem+env(safe-area-inset-bottom))]"
+			>
+				<div
+					data-dictation-scope=""
+					ref={dockRef}
+					data-dock-width={adaptedW ?? undefined}
+					aria-hidden={dockCompacted || undefined}
+					className={dockCompacted ? "pointer-events-none h-0 overflow-hidden opacity-0" : DOCK}
+					style={!dockCompacted && adaptedW ? { maxWidth: adaptedW } : undefined}
+				>
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{dictationNotice}
@@ -3506,8 +3568,71 @@ export function DockOverlay({
 					    overlay is none by default. The isAtBottom/scrollToBottom
 					    context still reaches it — DockOverlay is a Conversation
 					    child. */}
-					<ConversationScrollButton className="pointer-events-auto bottom-full mb-2" />
+					{!dockCompacted && <ConversationScrollButton className="pointer-events-auto bottom-full mb-2" />}
 				</div>
+				{dockCompacted && (
+					<div
+						data-testid="dock-compact-pill"
+						className="pointer-events-auto mx-auto flex w-fit max-w-[calc(100vw-2rem)] items-center gap-1 rounded-full border border-border/80 bg-card/95 p-1 text-xs shadow-lg backdrop-blur-md"
+					>
+						<button
+							type="button"
+							data-testid="dock-compact-scroll"
+							aria-label="Scroll to bottom"
+							onClick={() => {
+								setScrolledUp(false);
+								void scrollToBottom();
+							}}
+							className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-foreground transition-colors hover:bg-accent max-md:min-h-9"
+						>
+							<ArrowDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+							<span className="max-w-[16rem] truncate">{compactLabel}</span>
+						</button>
+						<span aria-hidden className="h-3.5 w-px bg-border" />
+						{(pending || pluginQuestion || unreadablePlugin) ? (
+							<button
+								type="button"
+								data-testid="dock-compact-open"
+								onClick={() => {
+									setScrolledUp(false);
+									expandAndReveal();
+								}}
+								className="flex items-center gap-0.5 rounded-full px-3 py-1.5 font-medium text-primary transition-colors hover:bg-accent max-md:min-h-9"
+							>
+								<span>{revealPending ? "Open" : "Answer"}</span>
+								<ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
+							</button>
+						) : (practice || pluginPractice) ? (
+							<button
+								type="button"
+								data-testid="dock-compact-open"
+								onClick={() => {
+									setScrolledUp(false);
+									setExpanded(true);
+									void suppressFoldDuringReveal();
+								}}
+								className="flex items-center gap-0.5 rounded-full px-3 py-1.5 font-medium text-primary transition-colors hover:bg-accent max-md:min-h-9"
+							>
+								<span>Solve</span>
+								<ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
+							</button>
+						) : (
+							<button
+								type="button"
+								data-testid="dock-compact-reply"
+								onClick={() => {
+									setReplyOverride(true);
+									requestAnimationFrame(() => {
+										dockRef.current?.querySelector<HTMLElement>("[data-file-path-input], textarea, input")?.focus();
+									});
+								}}
+								className="flex items-center gap-1 rounded-full px-3 py-1.5 font-medium text-primary transition-colors hover:bg-accent max-md:min-h-9"
+							>
+								<span>Reply</span>
+							</button>
+						)}
+					</div>
+				)}
 				{/* The plan marginalia (owner, plan-placement round): the bare
 				    diagram in the band's right flank — boundaless, meet-fitted, part
 				    of the lesson's page rather than a floating widget. Mounted only
@@ -3527,7 +3652,7 @@ export function DockOverlay({
 						onClick={onOpenPlan}
 						style={{ left: `min(50% + ${dockW / 2 + MARGIN_GAP}px, 100% - var(--spacing) * 4)` }}
 						className={`absolute bottom-5 right-4 top-0 cursor-pointer transition-[filter,opacity] duration-300 ease-out ${
-							expanded && flankW >= MARGIN_MIN_W
+							!dockCompacted && expanded && flankW >= MARGIN_MIN_W
 								? "pointer-events-auto opacity-100 blur-0"
 								: "pointer-events-none opacity-0 blur-md"
 						}`}
