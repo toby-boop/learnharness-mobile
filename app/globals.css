@@ -264,6 +264,8 @@ body {
 		border-inline-start: 1px solid var(--border);
 		background: var(--background);
 		pointer-events: auto;
+		/* useDockHeight measures this cap only while the statement shows. */
+		--dock-thinking-max-h: 60dvh;
 	}
 	[data-dock-split] > div:first-child {
 		padding-top: 1rem;
@@ -271,8 +273,6 @@ body {
 	/* The problem's workspace gets the height a bottom dock could not. */
 	[data-dock-split] [data-testid="practice-thinking-field"] [data-file-path-input] {
 		min-height: 40dvh;
-		max-height: 60dvh;
-		overflow-y: auto;
 	}
 
 	:root {
@@ -1960,7 +1960,8 @@ header.lh-wco-gutter div:has(> [data-testid="recording-sign"]) {
 	[data-dock-screen] [data-testid="practice-thinking-field"] [data-file-path-input] {
 		flex: 1 1 0%;
 		min-height: 0;
-		max-height: none;
+		/* Over the field's inline cap: here it fills the screen. */
+		max-height: none !important;
 		overflow-y: auto;
 		padding: 6px 12px 12px;
 		font-size: 17px;
