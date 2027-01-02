@@ -31,7 +31,7 @@ import type {
 	RoleModelOverride,
 } from "../core/settings.ts";
 import { parsePluginKindId } from "../core/session-kinds.ts";
-import { BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, CUSTOM_MODEL_PIN_FLOOR, DISCLOSURE_KINDS, EXTRACTION_CHUNK_TOKENS_FLOOR, isTranscriptMaxWidth, MODEL_SLOTS, TRANSCRIPT_WIDTH_MAX_REM, TRANSCRIPT_WIDTH_MIN_REM } from "../core/settings.ts";
+import { BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, CUSTOM_MODEL_PIN_FLOOR, DISCLOSURE_KINDS, EXTRACTION_CHUNK_TOKENS_FLOOR, isTranscriptMaxWidth, MODEL_SLOTS, TRANSCRIPT_WIDTH_FULL, TRANSCRIPT_WIDTH_MAX_REM, TRANSCRIPT_WIDTH_MIN_REM } from "../core/settings.ts";
 import { WRITABLE_TOOL_KEYS } from "../core/pending.ts";
 import { isSearchEngineId, SEARCH_ENGINES } from "../core/search.ts";
 import { isDictationLanguage, isDictationEngineId, isGroqDictationModel } from "../core/dictation.ts";
@@ -316,7 +316,7 @@ export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<A
 		if (!isTranscriptMaxWidth(raw.transcriptMaxWidth)) {
 			return {
 				ok: false,
-				error: `transcriptMaxWidth must be an even integer between ${TRANSCRIPT_WIDTH_MIN_REM} and ${TRANSCRIPT_WIDTH_MAX_REM} (rem); omit it for Full`,
+				error: `transcriptMaxWidth must be an even integer between ${TRANSCRIPT_WIDTH_MIN_REM} and ${TRANSCRIPT_WIDTH_MAX_REM} (rem), or ${TRANSCRIPT_WIDTH_FULL} for Full`,
 			};
 		}
 		settings.transcriptMaxWidth = raw.transcriptMaxWidth;

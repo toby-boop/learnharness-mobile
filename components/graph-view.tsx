@@ -1609,6 +1609,25 @@ export function GraphView({
 		});
 	}, [snapshot, isEmpty, resolvedMode, colors]);
 
+	// A canvas never asks for a font's other alphabets, so Vietnamese names
+	// drew in a fallback face. Load what the labels use, then measure again.
+	useEffect(() => {
+		if (isEmpty || !document.fonts?.load) {
+			return;
+		}
+		let active = true;
+		const text = [...snapshot.nodes.map((n) => n.name), ...snapshot.clusters.map((c) => c.label)].join("");
+		const family = getComputedStyle(document.body).fontFamily;
+		void document.fonts.load(`500 14px ${family}`, text).then(() => {
+			if (active) {
+				rendererRef.current?.setSettings(settingsRef.current);
+			}
+		}, () => {});
+		return () => {
+			active = false;
+		};
+	}, [snapshot, isEmpty]);
+
 	// Feed #2 — settings: just marks the frame dirty. No rebuild, no
 	// re-layout, no camera touch (the whole point of the new renderer).
 	const deferredSettings = useDeferredValue(settings);

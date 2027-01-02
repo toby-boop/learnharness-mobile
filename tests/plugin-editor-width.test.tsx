@@ -6,7 +6,7 @@ import { StickToBottom } from "use-stick-to-bottom";
 import { DockOverlay } from "../components/chat.tsx";
 import { appendToPrimaryInput } from "../components/dictation.tsx";
 import { AppearanceProvider, useAppearance } from "../components/settings/appearance.tsx";
-import { DEFAULT_THEME, type PluginFrontendContext, type PluginProblemSnapshot, type PluginQuestionSnapshot } from "../src/core/index.ts";
+import { DEFAULT_THEME, TRANSCRIPT_WIDTH_FULL, type PluginFrontendContext, type PluginProblemSnapshot, type PluginQuestionSnapshot } from "../src/core/index.ts";
 import { mountPluginChrome } from "./helpers/plugin-chrome.tsx";
 
 const occurrence = { messageId: "pose", contentIndex: 0, toolCallId: "call", toolName: "code" };
@@ -62,7 +62,7 @@ async function fixture(kind: "question" | "practice", initialHint?: WidthHint, {
 			onModelChange={noop} onReserve={noop} onOpenPlan={noop} queuedSteers={[]} />
 		</StickToBottom>;
 	}
-	const tree = () => <AppearanceProvider initialTheme={DEFAULT_THEME} initialAppearance={{ adaptiveQuestions: adaptive }}><Overlay /></AppearanceProvider>;
+	const tree = () => <AppearanceProvider initialTheme={DEFAULT_THEME} initialAppearance={{ adaptiveQuestions: adaptive, transcriptMaxWidth: TRANSCRIPT_WIDTH_FULL }}><Overlay /></AppearanceProvider>;
 	class Observer {
 		constructor(readonly callback: (entries: { contentRect: { height: number } }[]) => void) {}
 		notify = () => this.callback([{ contentRect: { height: 0 } }]);
@@ -87,7 +87,7 @@ async function fixture(kind: "question" | "practice", initialHint?: WidthHint, {
 			editor: () => app.document.querySelector<HTMLElement>("#width-test-editor"),
 			draft: () => act(async () => { changeDraft({ status: "ready", value: "edited incredibly long draft" }); }),
 			admit: () => act(async () => mountGate.resolve()),
-			appearance: (adaptiveQuestions: boolean, transcriptMaxWidth?: number) => act(async () => changeAppearance({ adaptiveQuestions, transcriptMaxWidth })),
+			appearance: (adaptiveQuestions: boolean, transcriptMaxWidth: number = TRANSCRIPT_WIDTH_FULL) => act(async () => changeAppearance({ adaptiveQuestions, transcriptMaxWidth })),
 			refresh: () => app.render(tree()),
 			replace: (hint?: WidthHint) => act(async () => { unregister(); unregister = register(hint); }),
 		};

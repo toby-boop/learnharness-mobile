@@ -190,6 +190,10 @@ const MARGIN_GAP = 16;
 const MARGIN_MIN_W = 220;
 // The dock overlay's top clearance — part of the reserved tail.
 const GRADIENT_H = 16;
+// A question opens beside the lesson when this pane (rem) has room for both.
+const SPLIT_MIN_W = 60;
+// The lesson's tail while nothing covers it.
+const SPLIT_TAIL_H = 32;
 // Fold thresholds (owner, scroll round 1, tuned round 3): pixel distance
 // from the bottom — position, not velocity. Leave the bottom → the box
 // folds (visual only); reach it again → it re-opens. 96 (was 64, owner
@@ -2995,7 +2999,6 @@ export function DockOverlay({
 	}, [isAtBottom]);
 	const mobile = useIsMobile();
 	const ownsDock = !!pending || !!pluginQuestion || unreadablePlugin || !!practice;
-	const dockCompacted = !(mobile && ownsDock) && scrolledUp && !isAtBottom && !dockFocused && !replyOverride && !dictationActive && reconciliation !== "failed";
 	// Teach-phase mount (session reload with a pending check): the dock starts
 	// as the collapsed invitation too — the check must not pop open on reload.
 	const [dockExpanded, setExpanded] = useState(!requiresReveal);
@@ -3005,6 +3008,26 @@ export function DockOverlay({
 	// revealed, the normal collapse machine rules apply untouched.
 	const [revealed, setRevealed] = useState(false);
 	const revealPending = requiresReveal && !revealed;
+	// WIDE PANES show an open question or problem beside the lesson, so
+	// neither hides the other. Scrolling the lesson does not fold it.
+	const overlayRef = useRef<HTMLDivElement>(null);
+	const [splitRoom, setSplitRoom] = useState(false);
+	useIsoLayoutEffect(() => {
+		const pane = overlayRef.current?.parentElement;
+		if (!pane){
+			return;
+		}
+		const measure = () => setSplitRoom(pane.offsetWidth >= SPLIT_MIN_W * rootRem(pane.ownerDocument));
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(pane);
+		return () => observer.disconnect();
+	}, []);
+	const canSplit = splitRoom && !mobile && ownsDock && !unreadablePlugin;
+	const split = canSplit && dockExpanded && !revealPending;
+	const splitRef = useRef(split);
+	splitRef.current = split;
+	const dockCompacted = !(mobile && ownsDock) && !split && scrolledUp && !isAtBottom && !dockFocused && !replyOverride && !dictationActive && reconciliation !== "failed";
 
 	const pendingId = pluginQuestion ? pluginQuestionOccurrenceKey(pluginQuestion.occurrence) : unreadablePlugin ? "unreadable-plugin-question" : pending?.key ?? null;
 	const readingInputRef = useRef<HTMLDivElement>(null);
@@ -3036,7 +3059,7 @@ export function DockOverlay({
 	const phoneOwnedRef = useRef(phoneOwned);
 	phoneOwnedRef.current = phoneOwned;
 	// Neither state shows the dock's resting height under the lesson.
-	const reserveHeld = dockCompacted || phoneScreen;
+	const reserveHeld = dockCompacted || phoneScreen || split;
 	const reserveHeldRef = useRef(reserveHeld);
 	reserveHeldRef.current = reserveHeld;
 	const closePhoneScreen = useCallback(() => setOpenedMode(null), []);
@@ -3068,6 +3091,15 @@ export function DockOverlay({
 			returnToLesson();
 		}
 	}, [openedMode, mode, returnToLesson]);
+	const splitMode = split ? mode : null;
+	const prevSplitModeRef = useRef(splitMode);
+	useEffect(() => {
+		const previous = prevSplitModeRef.current;
+		prevSplitModeRef.current = splitMode;
+		if (previous !== null && previous !== mode){
+			returnToLesson();
+		}
+	}, [splitMode, mode, returnToLesson]);
 	const initialPendingRef = useRef(pendingId);
 	// Stable reader objects with `changed` from the start (React's development
 	// server renderer seals useRef objects, so assigning `changed` onto refs
@@ -3363,7 +3395,11 @@ export function DockOverlay({
 		const root = blockRef.current;
 		const el = scrollRef.current;
 		if (!root || !el) return;
-		const onWheel = (e: WheelEvent) => forwardDockWheel(e, root, el);
+		const onWheel = (e: WheelEvent) => {
+			if (!splitRef.current){
+				forwardDockWheel(e, root, el);
+			}
+		};
 		root.addEventListener("wheel", onWheel, { passive: false });
 		return () => root.removeEventListener("wheel", onWheel);
 	}, [scrollRef]);
@@ -3395,6 +3431,9 @@ export function DockOverlay({
 		if (phoneOwned){
 			setOpenedMode(mode);
 			return; // the lesson keeps its place underneath
+		}
+		if (canSplit){
+			return; // and beside it
 		}
 		void suppressFoldDuringReveal();
 	};
@@ -3439,7 +3478,7 @@ export function DockOverlay({
 				setScrolledUp(false);
 				setReplyOverride(false);
 			}
-			if (!pendingRef.current || phoneOwnedRef.current) {
+			if (!pendingRef.current || phoneOwnedRef.current || splitRef.current) {
 				return;
 			}
 			if (expandedRef.current) {
@@ -3474,6 +3513,17 @@ export function DockOverlay({
 		}
 		wasHeldRef.current = reserveHeld;
 	});
+	useIsoLayoutEffect(() => {
+		if (split){
+			reserveRef.current = SPLIT_TAIL_H;
+			onReserve(SPLIT_TAIL_H);
+			// The lesson rewraps in its narrower column. Keep a reader who
+			// was at the end there.
+			if (atBottomRef.current){
+				void scrollToBottom("instant");
+			}
+		}
+	}, [split, onReserve, scrollToBottom]);
 
 	// The opening variant of a session appears instantly — the fade/rise is
 	// reserved for mid-session transitions.
@@ -3538,7 +3588,7 @@ export function DockOverlay({
 
 	return (
 		<PhoneMicContext.Provider value={mobile ? dictationSlot : null}>
-		<div data-dock-screen={fill} className="lh-chat-dock-overlay pointer-events-none absolute bottom-0" style={{ "--lh-dock-scrollbar-inset": `${sbInset}px` } as CSSProperties}>
+		<div ref={overlayRef} data-dock-screen={fill} data-dock-split={split ? "" : undefined} className="lh-chat-dock-overlay pointer-events-none absolute bottom-0" style={{ "--lh-dock-scrollbar-inset": `${sbInset}px` } as CSSProperties}>
 			<div
 				ref={blockRef}
 				data-dock-fill={fill}
@@ -3646,9 +3696,10 @@ export function DockOverlay({
 									onLayout={setQuestionLayout}
 								/>
 							) : pluginPractice ? (
-								<PluginProblemDockContent {...pluginPractice} viewReader={customViewReader} widthPreference={widthPreference} registration={problemRegistration} expanded={expanded} onExpand={expandDock} onSubmitted={phoneScreen ? returnToLesson : undefined} />
+								<PluginProblemDockContent {...pluginPractice} beside={split} viewReader={customViewReader} widthPreference={widthPreference} registration={problemRegistration} expanded={expanded} onExpand={expandDock} onSubmitted={phoneScreen ? returnToLesson : undefined} />
 							) : practice ? (
 								<PracticeDock
+							beside={split}
 									viewReader={practiceViewReader}
 									problemCallId={practice.toolCallId}
 									input={practice.input as { statement: string }}
@@ -3687,6 +3738,7 @@ export function DockOverlay({
 					    child. */}
 					{!reserveHeld && <ConversationScrollButton className="pointer-events-auto bottom-full mb-2" />}
 				</div>
+				{split && <ConversationScrollButton className="pointer-events-auto right-full left-auto mr-6 translate-x-0" />}
 				{/* Phones reach the model, thinking level and usage from "⋯".
 				    The bar stays mounted out of sight: it owns those menus. */}
 				{mobile && <div className="sr-only">{statsBar}</div>}

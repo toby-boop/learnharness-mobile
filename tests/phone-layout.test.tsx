@@ -7,6 +7,7 @@ import { Chat } from "../components/chat.tsx";
 import { MarkdownTable } from "../components/md-blocks.tsx";
 import { PhoneHomeSessions } from "../components/phone-home-sessions.tsx";
 import { PHONE_TEXT_MAX, setPhoneTextSize } from "../lib/phone-text-size.ts";
+import { renderTranscriptFlow } from "../components/transcript-flow.tsx";
 import { codeWraps } from "../lib/code-wrap.ts";
 import { MOBILE_QUERY } from "../lib/use-is-mobile.ts";
 import type { LhMessage } from "../src/core/index.ts";
@@ -22,7 +23,7 @@ const problem: LhMessage[] = [user, { ...fauxAssistantMessage([fauxToolCall("pro
 }, { id: "problem-1" })], { stopReason: "toolUse" }), id: "problem" },
 { role: "toolResult", toolCallId: "problem-1", toolName: "problem", content: [{ type: "text", text: "Posed." }], isError: false, timestamp: 3, id: "posed" } as LhMessage];
 
-async function mount(children: React.ReactNode, { mobile = true, chats = [] as unknown[], messages = [] as LhMessage[] } = {}) {
+async function mount(children: React.ReactNode, { mobile = true, width = 0, chats = [] as unknown[], messages = [] as LhMessage[] } = {}) {
 	const stored = new Map<string, string>();
 	const f = await mountPluginChrome({ activate() {} }, children, {
 		pathname: "/chat/one",
@@ -37,6 +38,7 @@ async function mount(children: React.ReactNode, { mobile = true, chats = [] as u
 			define(dom.window, "location", new URL("http://fixture/chat/one"));
 			define(dom.window, "localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) });
 			define(dom.window.HTMLElement.prototype, "getAnimations", () => []);
+			define(dom.window.HTMLElement.prototype, "offsetWidth", width);
 			define(dom.window.HTMLElement.prototype, "scrollTo", () => {});
 			define(dom.window.HTMLInputElement.prototype, "select", () => {});
 			define(dom.window.HTMLElement.prototype, "animate", () => ({ cancel() {}, finished: Promise.resolve() }));
@@ -124,6 +126,44 @@ test("Usage in the session tools opens the full session stats", async () => {
 		await f.tap('[data-testid="mobile-actions"]');
 		await f.tap('[data-testid="mobile-action-usage"]');
 		assert.ok(f.find('[data-testid="stats-detail"]'));
+	} finally { await f.close(); }
+});
+
+for (const width of [900, 1152]) test(`a ${width}px pane ${width < 960 ? "keeps the open question below" : "opens the question beside"} the lesson`, async () => {
+	const f = await mount(chat(quiz), { mobile: false, width, messages: quiz });
+	try {
+		assert.ok(f.find('[data-testid="question-dock"]'));
+		assert.equal(!!f.find("[data-dock-split]"), width >= 960);
+	} finally { await f.close(); }
+});
+
+test("a problem beside the transcript folds the statement it repeats", async () => {
+	const f = await mount(chat(problem, "practice"), { mobile: false, width: 1152, messages: problem });
+	try {
+		assert.ok(f.find("[data-dock-split]"));
+		assert.equal(f.find("[data-practice-statement]"), null);
+		await f.tap('[data-testid="practice-statement-beside"]');
+		assert.match(f.find("[data-practice-statement]")?.textContent ?? "", /Remove one element/);
+	} finally { await f.close(); }
+});
+
+for (const mobile of [false, true]) test(`finished steps ${mobile ? "stay listed on a phone" : "fold into one line on a wide screen"}`, async () => {
+	const step = (key: string) => ({ key, kind: "work" as const, node: <p data-step={key}>{key}</p> });
+	const f = await mount(<div>{renderTranscriptFlow([
+		{ key: "a", entries: [step("one"), step("two")] },
+		{ key: "b", entries: [step("three"), { key: "text", kind: "prose", node: <p>Lesson</p> }] },
+		{ key: "c", entries: [step("four"), step("five")] },
+	])}</div>, { mobile });
+	const shown = () => [...document.querySelectorAll("[data-step]")].filter(row => !row.closest("[hidden]")).map(row => row.getAttribute("data-step"));
+	try {
+		const all = ["one", "two", "three", "four", "five"];
+		assert.deepEqual(shown(), mobile ? all : ["four", "five"], "a run still at the end stays open");
+		assert.equal(document.querySelectorAll('[data-testid="transcript-steps"]').length, mobile ? 0 : 1);
+		if (!mobile) {
+			assert.match(f.find('[data-testid="transcript-steps"]')?.textContent ?? "", /3 steps/);
+			await f.tap('[data-testid="transcript-steps"]');
+			assert.deepEqual(shown(), all);
+		}
 	} finally { await f.close(); }
 });
 

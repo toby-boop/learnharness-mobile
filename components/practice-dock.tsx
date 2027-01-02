@@ -4,6 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "
 import type { ViewReaderRef } from "./session-view-readers";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useIsMobile } from "@/lib/use-is-mobile";
+import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { AskSideQuestionButton, PHONE_PRIMARY, PhoneMic } from "@/components/phone-dock";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
@@ -68,9 +69,12 @@ export interface PracticeDockProps {
 	 *  and say so in the hint row. The server registry is the real gate;
 	 *  this is the affordance. */
 	compactionRunning?: boolean;
+	/** The dock stands beside the transcript, whose card already shows the
+	 *  problem: start with the statement folded to one line. */
+	beside?: boolean;
 }
 
-export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, onSubmitted, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
+export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, onSubmitted, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false, beside = false }: PracticeDockProps) {
 	const mobile = useIsMobile();
 	// The keyboard leaves one line for the statement until it is opened.
 	const [statementOpen, setStatementOpen] = useState(false);
@@ -172,16 +176,26 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				<span className="min-w-0 flex-1 truncate">{input.statement.replace(/[`*]/g, "")}</span>
 				<ChevronDownIcon aria-hidden="true" className={cn("size-5 shrink-0 text-muted-foreground transition-transform", statementOpen && "rotate-180")} />
 			</button>}
+			{beside && <button type="button" data-testid="practice-statement-beside" aria-expanded={statementOpen}
+				onClick={event => {
+					setStatementOpen(open => !open);
+					blurAfterPointerClick(event);
+				}}
+				className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left text-sm text-muted-foreground transition-colors hover:text-foreground">
+				<span className="shrink-0 font-medium">Problem</span>
+				<span className="min-w-0 flex-1 truncate">{!statementOpen && input.statement.replace(/[`*]/g, "")}</span>
+				<ChevronDownIcon aria-hidden="true" className={cn("size-4 shrink-0 transition-transform", statementOpen && "rotate-180")} />
+			</button>}
 			{/* The agent's half: the 'Problem' eyebrow (mirroring the quiz
 			    cards' label row — owner round, 2026-10-05) + the statement,
 			    markdown + LaTeX rendered, capped by the measured column
 			    (--dock-max-h; the old fixed 40vh cut long problems short). */}
-			<div data-dock-scroll-area="" data-practice-statement={statementOpen ? "open" : ""} className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
-				{!mobile && <div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>}
+			{(!beside || statementOpen) && <div data-dock-scroll-area="" data-practice-statement={statementOpen ? "open" : ""} className={cn("max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pb-2", !beside && "pt-3")}>
+				{!mobile && !beside && <div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>}
 				<div className="lh-prose text-[15px]">
 					<ToolContentResponse>{input.statement}</ToolContentResponse>
 				</div>
-			</div>
+			</div>}
 
 			{customInput?.editor}
 

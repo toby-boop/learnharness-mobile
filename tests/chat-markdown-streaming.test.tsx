@@ -151,7 +151,7 @@ test("a lasting parallel tool commits the prose seam above a live-only sibling",
 		assert.ok(document.querySelector(rule) === seam, "the same rule stays at the seam");
 		const readRow = document.querySelector('[data-tool="read"]')?.closest(".lh-transcript-action-entry");
 		assert.ok(readRow);
-		assert.equal(seam.nextElementSibling, readRow, "READ is now the first row after it");
+		assert.ok(seam.nextElementSibling?.contains(readRow), "READ is now the first row after it");
 	});
 });
 

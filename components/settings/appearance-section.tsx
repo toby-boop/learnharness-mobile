@@ -36,7 +36,7 @@ import {
 	DISCLOSURE_KINDS,
 	DISCLOSURES,
 	EXTRACTION_CHUNK_TOKENS_FLOOR,
-	TRANSCRIPT_WIDTH_MAX_REM,
+	TRANSCRIPT_WIDTH_FULL,
 	TRANSCRIPT_WIDTH_MIN_REM,
 	TRANSCRIPT_WIDTH_STEP_REM,
 	resolveSettings,
@@ -55,7 +55,7 @@ import { ThemeCards } from "./theme-cards.tsx";
 import { CommitInput, SettingsMenuTrigger, SettingsRow, Toggle } from "./controls.tsx";
 
 /** The slider position past the last width step: Full (no cap). */
-const TRANSCRIPT_FULL_POSITION = TRANSCRIPT_WIDTH_MAX_REM + TRANSCRIPT_WIDTH_STEP_REM;
+const TRANSCRIPT_FULL_POSITION = TRANSCRIPT_WIDTH_FULL;
 
 /** The transcript width's label: px at the root's 16px rem, or Full.
  *  Exported for tests. */
@@ -507,8 +507,7 @@ export function AppearanceSection({
 			<SettingsRow label="Transcript width" testid="row-transcript-width">
 				<TranscriptWidthSlider
 					value={resolved.transcriptMaxWidth}
-					// Full = absence (the unset representation for numbers).
-					onCommit={(rem) => { void onSectionChange({ ...appearance, transcriptMaxWidth: rem ?? undefined }); }}
+					onCommit={(rem) => { void onSectionChange({ ...appearance, transcriptMaxWidth: rem ?? TRANSCRIPT_WIDTH_FULL }); }}
 				/>
 			</SettingsRow>
 			<SettingsRow label="Adapt question layout" testid="row-adaptive-questions">

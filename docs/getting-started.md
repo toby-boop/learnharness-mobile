@@ -36,6 +36,14 @@ To file a session without dragging, right-click it in the sidebar and choose **M
 
 To save a readable transcript, right-click a teaching or practice session in the sidebar and choose **Export as Markdown**. The export includes recorded learner answers, thinking (including reading notes and practice working), offered and selected question options (and any written Other answer), self-reported confidence when available, and the correct options, explanations, or reference answers revealed after submission. Session and message times use the server's local time zone (your machine in the desktop app), with a numeric UTC offset and seconds precision. It does not include model reasoning, image attachments, or separate side-question conversations. Option letters and chosen or correct markers stay inline with ordinary text. They appear above labels that begin with a blank line, a pipe (`|`), or a Markdown block such as a code block, a table, or a footnote definition. They also appear above a label if adding the markers inline would turn its text into a table. Older sessions may not have all these fields. Review the transcript for private information before sharing it.
 
+## Study on a wide screen
+
+Lessons sit in one column, 736px wide by default. Change it with **Transcript width** under **Settings → Appearance**; the last position, **Full**, uses the whole pane.
+
+When the pane has room, an open question or problem gets its own column beside the lesson. Each side scrolls separately. In a narrower window it stays below the lesson. A problem's statement is folded in its column because the lesson already shows it. Click **Problem** to open it there.
+
+Thinking and tool rows that follow each other fold into one line, such as **4 steps**, once the tutor moves on. Click the line to see them.
+
 ## Study on a phone
 
 On a narrow screen, **Home** opens on your sessions, with the newest one waiting for an answer at the top. The graph is in its own tab.

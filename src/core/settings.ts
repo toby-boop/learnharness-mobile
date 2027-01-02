@@ -459,7 +459,8 @@ export interface AppearanceSettings {
 	/** Single-line monospace rows in the session sidebar. Default false. */
 	compactSessionList?: boolean;
 	/** Session transcript maximum width in rem (TRANSCRIPT_WIDTH_MIN_REM–
-	 *  TRANSCRIPT_WIDTH_MAX_REM, even steps). Absent = Full (no cap). Caps
+	 *  TRANSCRIPT_WIDTH_MAX_REM, even steps), or TRANSCRIPT_WIDTH_FULL for
+	 *  no cap. Absent = the factory width. Caps
 	 *  everything in the transcript, centered; narrow windows keep the
 	 *  column's own margins. It is also the adapted question card's limit. */
 	transcriptMaxWidth?: number;
@@ -477,16 +478,24 @@ export interface AppearanceSettings {
 export const TRANSCRIPT_WIDTH_MIN_REM = 46;
 export const TRANSCRIPT_WIDTH_MAX_REM = 120;
 export const TRANSCRIPT_WIDTH_STEP_REM = 2;
+/** The stored value for "no cap": one step past the widest cap. */
+export const TRANSCRIPT_WIDTH_FULL = TRANSCRIPT_WIDTH_MAX_REM + TRANSCRIPT_WIDTH_STEP_REM;
 
-/** A valid stored transcript width: an even integer rem inside the bounds. */
+/** A valid stored transcript width: an even integer rem inside the bounds,
+ *  or Full. */
 export function isTranscriptMaxWidth(value: unknown): value is number {
 	return (
 		typeof value === "number" &&
 		Number.isInteger(value) &&
 		value >= TRANSCRIPT_WIDTH_MIN_REM &&
-		value <= TRANSCRIPT_WIDTH_MAX_REM &&
+		value <= TRANSCRIPT_WIDTH_FULL &&
 		(value - TRANSCRIPT_WIDTH_MIN_REM) % TRANSCRIPT_WIDTH_STEP_REM === 0
 	);
+}
+
+/** The transcript's cap in rem; null = Full. */
+export function resolveTranscriptMaxWidth(stored: number | undefined): number | null {
+	return stored === TRANSCRIPT_WIDTH_FULL ? null : stored ?? FACTORY_SETTINGS.appearance.transcriptMaxWidth;
 }
 
 /** Knowledge-graph settings — a strict dependency ladder (owner decision
@@ -629,7 +638,7 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		codeLigatures: false,
 		sessionNameSerif: true,
 		compactSessionList: false,
-		transcriptMaxWidth: null, // Full
+		transcriptMaxWidth: 46, // a readable line, level with the composer
 		adaptiveQuestions: true,
 		mdRendering: { headingWeight: 900, boldColor: null, italicColor: null },
 		expandByDefault: Object.fromEntries(

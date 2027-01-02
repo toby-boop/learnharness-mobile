@@ -108,6 +108,10 @@
 	   the reskin's hand-tuned 16.5 to the ladder's 16.) */
 	--lh-prose-size: 16px;
 	--lh-prose-leading: 1.5;
+	/* The two small rungs. Wide screens raise them below; phones size their
+	   own controls. */
+	--lh-text-xs: 11px;
+	--lh-text-sm: 12.5px;
 	/* Markdown heading weight (appearance settings; 900 = the Black cut). */
 	--lh-heading-weight: 900;
 	/* Chat diagrams (Pele): bind to house tokens so dark, light, and custom
@@ -160,9 +164,9 @@
 	/* --font-prose and --font-title live in the NON-inline @theme below:
 	   their utilities must read the runtime variables, not bake in the
 	   defaults and bypass the Appearance reading-font/serif overrides. */
-	--text-xs: 11px;
+	--text-xs: var(--lh-text-xs);
 	--text-xs--line-height: 1.4;
-	--text-sm: 12.5px;
+	--text-sm: var(--lh-text-sm);
 	--text-sm--line-height: 1.4;
 	--text-base: 14px;
 	--text-base--line-height: 1.45;
@@ -243,6 +247,41 @@ body {
 
 .lh-chat-dock-overlay {
 	inset-inline: var(--lh-dock-scrollbar-inset, 0px);
+}
+
+/* An open question beside the lesson (DockOverlay). Both widths resolve
+   against the same pane. */
+@media (width >= 48rem) and (height > 30rem), (width >= 64rem) {
+	[role="log"]:has(> [data-dock-split]) {
+		--lh-split-width: clamp(26rem, 42%, 36rem);
+	}
+	[role="log"]:has(> [data-dock-split]) > :first-child {
+		width: calc(100% - var(--lh-split-width)) !important;
+	}
+	.lh-chat-dock-overlay[data-dock-split] {
+		inset: 0 0 0 auto;
+		width: var(--lh-split-width);
+		border-inline-start: 1px solid var(--border);
+		background: var(--background);
+		pointer-events: auto;
+	}
+	[data-dock-split] > div:first-child {
+		padding-top: 1rem;
+	}
+	/* The problem's workspace gets the height a bottom dock could not. */
+	[data-dock-split] [data-testid="practice-thinking-field"] [data-file-path-input] {
+		min-height: 40dvh;
+		max-height: 60dvh;
+		overflow-y: auto;
+	}
+
+	:root {
+		--lh-text-xs: 13px;
+		--lh-text-sm: 13.5px;
+	}
+	:is(.text-\[10px\], .text-\[11px\]) {
+		font-size: var(--lh-text-xs);
+	}
 }
 
 .lh-chat-dock [data-testid="stats-bar"] {
@@ -938,6 +977,10 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 }
 [data-streamdown="table"] :where(th, td) {
 	font-size: inherit;
+}
+/* A short heading such as `#0` keeps its code whole. */
+[data-session-surface] [data-streamdown="table"] th [data-streamdown="inline-code"] {
+	overflow-wrap: break-word;
 }
 /* Column separators: a hairline left rule on every cell but the first in
    its row (owner ask, 2026-09-19) — border-collapse merges it with the row

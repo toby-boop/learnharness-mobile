@@ -43,6 +43,7 @@ import {
 	type RenderedMode,
 	type Theme,
 	type ThemeColors,
+	resolveTranscriptMaxWidth,
 } from "@/src/core";
 import { applyExpandByDefault } from "@/components/disclosure-store";
 
@@ -58,7 +59,7 @@ export function resolveAppearance(delta: AppearanceSettings | undefined) {
 		codeLigatures: delta?.codeLigatures ?? f.codeLigatures,
 		sessionNameSerif: delta?.sessionNameSerif ?? f.sessionNameSerif,
 		compactSessionList: delta?.compactSessionList ?? f.compactSessionList,
-		transcriptMaxWidth: delta?.transcriptMaxWidth ?? f.transcriptMaxWidth,
+		transcriptMaxWidth: resolveTranscriptMaxWidth(delta?.transcriptMaxWidth),
 		adaptiveQuestions: delta?.adaptiveQuestions ?? f.adaptiveQuestions,
 		mdRendering: {
 			headingWeight: delta?.mdRendering?.headingWeight ?? f.mdRendering.headingWeight,
